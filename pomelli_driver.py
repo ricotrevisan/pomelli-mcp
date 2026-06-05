@@ -126,10 +126,47 @@ async def click_text(page, text):
         loc = page.locator(f"[aria-label*='{text}' i]:visible")
         n = await loc.count()
     if n == 0:
+        # fallback 2: JS — any visible element containing the text (clickable cards/divs)
+        clicked = await page.evaluate("""(needle) => {
+          const lc = needle.toLowerCase();
+          const all = Array.from(document.querySelectorAll('*')).filter(el => {
+            if (!el.innerText || !el.innerText.toLowerCase().includes(lc)) return false;
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) return false;
+            const s = getComputedStyle(el);
+            return s.visibility !== 'hidden' && s.display !== 'none';
+          });
+          if (!all.length) return false;
+          // smallest match (most specific), then walk up to a clickable ancestor
+          all.sort((a, b) => a.innerText.length - b.innerText.length);
+          let el = all[0];
+          let target = el;
+          for (let i = 0; i < 6 && el; i++, el = el.parentElement) {
+            const s = getComputedStyle(el);
+            if (s.cursor === 'pointer' || el.onclick || el.getAttribute('role') === 'button') { target = el; break; }
+          }
+          target.click();
+          return true;
+        }""", text)
+        if clicked:
+            await page.wait_for_timeout(800)
+            return {"clicked": text, "matches": 1, "via": "js-fallback"}
         raise RuntimeError(f"No visible element matching '{text}'")
     await loc.first.click()
     await page.wait_for_timeout(800)
     return {"clicked": text, "matches": n}
+
+
+async def upload_via(page, click_target, file_path):
+    """Upload a file by intercepting the file chooser BEFORE clicking.
+    Hard-won lesson: clicking an upload button without interception opens a NATIVE
+    OS dialog that blocks the entire Chrome process (CDP included)."""
+    async with page.expect_file_chooser(timeout=15000) as fc_info:
+        await click_text(page, click_target)
+    fc = await fc_info.value
+    await fc.set_files(file_path)
+    await page.wait_for_timeout(1500)
+    return {"uploaded": file_path, "via": click_target}
 
 
 async def fill_first_input(page, value, selector=None):
@@ -205,7 +242,8 @@ async def download_images(page, out_dir, min_px=200):
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["status", "snapshot", "shot", "goto", "click", "fill", "type", "js", "dna", "download", "wait", "key"])
+    ap.add_argument("cmd", choices=["status", "snapshot", "shot", "goto", "click", "fill", "type", "js", "dna", "download", "wait", "key", "upload"])
+    ap.add_argument("--file", default=None)
     ap.add_argument("--url", default=None)
     ap.add_argument("--text", default=None)
     ap.add_argument("--sel", default=None)
@@ -244,6 +282,9 @@ async def main():
             r = await extract_dna(page, args.url)
         elif args.cmd == "download":
             r = await download_images(page, args.out)
+        elif args.cmd == "upload":
+            r = await upload_via(page, args.text, args.file)
+            r["screenshot"] = await shot(page, "upload")
         elif args.cmd == "wait":
             r = {"idle": await wait_idle(page, timeout_s=args.timeout),
                  "screenshot": await shot(page, "wait")}

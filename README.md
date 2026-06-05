@@ -69,11 +69,19 @@ python pomelli_driver.py dna --url https://your-business.com
 python examples/create_campaign.py "Lead generation campaign for a family bakery in Austin. Offer: free tasting for catering orders 50+. Friendly tone, no hype. CTA: book via website." ./out
 ```
 
+## Product Photoshoot & Catalog
+
+Beyond campaigns, Pomelli has a **Photoshoot** section (`/photoshoot`) that takes a *real* product photo and renders professional template shots (flat-lay, on-model, lifestyle) — much higher brand fidelity than letting the model invent your product. See `examples/product_photoshoot.py` for the full automated flow.
+
+There's also a **Catalog** (`/bdna/catalog`): Pomelli scrapes your product website and builds a product catalog usable in campaigns and photoshoots. Trigger it once via the "Get started" button on that page (automatable with `click`).
+
 ## Field notes (learned the hard way)
 
 - **Wait for generation to finish before downloading.** Grabbing images early returns stale content. `wait_idle` polls until "generating/creating/..." disappears from the page.
 - **Always filter clicks by visibility.** Hidden menu options exist in the DOM; clicking by text alone hits the wrong node.
 - **"Experiencing high demand" can kill a whole campaign.** Detect `failed` in the page text and just re-create — it's cheap.
+- **Never click an upload button without intercepting the file chooser.** A native OS dialog opens and blocks the entire Chrome process — CDP included. Use the `upload` command (`expect_file_chooser` + `set_files`). If you do get stuck, close the blocked tab via the CDP HTTP endpoint (`/json/close/<targetId>`) — no need to touch the user's desktop.
+- **Run multi-step UI flows in ONE session.** Pomelli's dropdowns/modals close when the CDP client reconnects between CLI invocations.
 - **Language:** Pomelli's UI is English-only, but adding *"Write the copy in Spanish (Colombia)"* (or any language) to the brief usually produces localized copy. Not 100% consistent — check the output.
 - **Free beta limits:** ~300 image generations/month (as of mid-2026).
 - Pomelli also has **Photoshoot**, **Catalog** and **Brand Book** sections — automatable with the same low-level tools (`snapshot` + `click` + `fill`).
