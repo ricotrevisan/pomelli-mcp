@@ -722,8 +722,10 @@ func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult,
 		if _, err := fillFirstInputOnPage(ctx, p, businessURL, ""); err != nil {
 			return err
 		}
-		if err := p.KeyActions().Type(input.Enter).Do(); err != nil {
-			return err
+		if _, err := clickTextOnPage(ctx, p, "Continue"); err != nil {
+			if err := p.KeyActions().Type(input.Enter).Do(); err != nil {
+				return err
+			}
 		}
 		ok, err := waitIdleOnPage(ctx, p, 3*time.Second, 420*time.Second, nil)
 		if err != nil {

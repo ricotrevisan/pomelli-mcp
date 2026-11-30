@@ -33,6 +33,7 @@ const snapshotJS = `() => {
   // Also surface clickable cards/containers (e.g. Pomelli Angular div.*-button cards)
   document.querySelectorAll("div,section,article,li").forEach(el => {
     if (seen.has(el)) return;
+    if (el.querySelector("button, a, input, textarea, select")) return;
     const s = getComputedStyle(el);
     const cls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
     const isCardLike = s.cursor === 'pointer' || cls.includes('button');
@@ -178,7 +179,13 @@ const busyCheckJS = `(phrases) => {
     '[class*="shimmer" i]',
   ].join(',');
   for (const el of document.querySelectorAll(progressSel)) {
-    if (isVisible(el)) return true;
+    if (!isVisible(el)) continue;
+    // Ignore static/completed determinate meters (e.g. Pomelli's "100% complete" profile bar)
+    const mode = (el.getAttribute('mode') || '').toLowerCase();
+    const now = el.getAttribute('aria-valuenow');
+    const max = el.getAttribute('aria-valuemax') || '100';
+    if (mode === 'determinate' || (now !== null && now === max)) continue;
+    return true;
   }
   const statusSel = '[role="status"], [aria-live], button, [class*="loading" i], [class*="status" i], [class*="progress" i]';
   for (const el of document.querySelectorAll(statusSel)) {
