@@ -114,5 +114,30 @@ func ResolveCDPWSURL(ctx context.Context, cdpURL string) (string, error) {
 	if payload.WebSocketDebuggerURL == "" {
 		return "", fmt.Errorf("CDP /json/version returned empty webSocketDebuggerUrl")
 	}
-	return payload.WebSocketDebuggerURL, nil
+	return rewriteRemoteWSURL(cdpURL, payload.WebSocketDebuggerURL), nil
+}
+
+// rewriteRemoteWSURL rewrites a loopback webSocketDebuggerUrl returned by Chrome
+// (e.g. ws://127.0.0.1:9222/...) to target the remote cdpURL host/scheme when
+// connecting over Tailscale or a reverse proxy.
+func rewriteRemoteWSURL(cdpURL, wsURL string) string {
+	base, err1 := url.Parse(cdpURL)
+	ws, err2 := url.Parse(wsURL)
+	if err1 != nil || err2 != nil || base.Host == "" {
+		return wsURL
+	}
+	baseHost := strings.ToLower(base.Hostname())
+	wsHost := strings.ToLower(ws.Hostname())
+	isBaseLoopback := baseHost == "localhost" || baseHost == "127.0.0.1" || baseHost == "::1"
+	isWSLoopback := wsHost == "localhost" || wsHost == "127.0.0.1" || wsHost == "::1"
+	if !isBaseLoopback && isWSLoopback {
+		if base.Scheme == "https" {
+			ws.Scheme = "wss"
+		} else {
+			ws.Scheme = "ws"
+		}
+		ws.Host = base.Host
+		return ws.String()
+	}
+	return wsURL
 }

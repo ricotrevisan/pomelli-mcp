@@ -219,4 +219,13 @@ func TestResolveCDPWSURL(t *testing.T) {
 	if ws != "ws://127.0.0.1:9222/devtools/browser/test-id" {
 		t.Fatalf("unexpected ws url: %q", ws)
 	}
+
+	rewritten := rewriteRemoteWSURL("http://office.tailedc0c1.ts.net:9222", "ws://127.0.0.1:9222/devtools/browser/abc")
+	if rewritten != "ws://office.tailedc0c1.ts.net:9222/devtools/browser/abc" {
+		t.Fatalf("expected remote ws rewrite, got %q", rewritten)
+	}
+	rewrittenTLS := rewriteRemoteWSURL("https://office.tailedc0c1.ts.net:9222", "ws://127.0.0.1:9222/devtools/browser/abc")
+	if rewrittenTLS != "wss://office.tailedc0c1.ts.net:9222/devtools/browser/abc" {
+		t.Fatalf("expected remote wss rewrite, got %q", rewrittenTLS)
+	}
 }
