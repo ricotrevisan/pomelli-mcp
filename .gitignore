@@ -2,7 +2,7 @@
 downloads/
 out/
 bin/
-pomelli-mcp
+/pomelli-mcp
 *.png
 *.jpg
 *.webp
