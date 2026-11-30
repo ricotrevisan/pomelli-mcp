@@ -65,7 +65,9 @@ claude mcp add -s user pomelli -- /absolute/path/to/bin/pomelli-mcp
 | `pomelli_snapshot` | Dump visible UI elements, clickable cards, headings + screenshot |
 | `pomelli_read_page` | Read visible page text (DNA, campaign copy, ideas) |
 | `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL |
-| `pomelli_create_campaign(brief)` | Full flow: readiness check → brief → Generate Brief → Confirm → campaign URL |
+| `pomelli_create_campaign(brief, aspect_ratio)` | Full flow: readiness check → brief → optional aspect ratio (`story`/`square`/`feed`) → Generate Brief → Confirm → campaign URL |
+| `pomelli_photoshoot(prompt \| image_path \| asset_index, aspect_ratio, out_dir)` | Prompt-based image generation or template-based product photoshoot with optional auto-download |
+| `pomelli_brand_book(cover_index)` | Open or generate the Brand Book (completes the 2-step wizard automatically) |
 | `pomelli_wait_done(timeout_s)` | Wait until UI progress indicators settle |
 | `pomelli_download_assets(out_dir, min_px)` | Download generated images (`http`, `blob`, `data`) with SHA-256 dedup |
 | `pomelli_upload(click_target, file_path)` | Upload a local file safely via CDP file chooser interception |
@@ -81,8 +83,18 @@ claude mcp add -s user pomelli -- /absolute/path/to/bin/pomelli-mcp
 ./bin/pomelli-mcp click --text "From scratch"
 ./bin/pomelli-mcp upload --text "Upload" --file ./product.png
 ./bin/pomelli-mcp wait --timeout 300
+./bin/pomelli-mcp campaign --brief "Developer launch campaign..." --aspect square
+./bin/pomelli-mcp photoshoot --prompt "Minimalist studio shot..." --aspect square --out ./out
+./bin/pomelli-mcp brand-book --cover 0
 ./bin/pomelli-mcp download --out ./out
 ```
+
+## Reverse-engineered internal API (OpenAPI 3.1)
+
+Pomelli's frontend talks to `https://labssage-pa.clients6.google.com/$rpc/google.internal.labs.sage.v1.LabsSageService/<Method>` using JSPB (`application/json+protobuf`) plus `signaler-pa.googleapis.com` for live render updates.
+
+- OpenAPI 3.1.0 spec (47 RPC methods, 7 live-observed): [docs/pomelli-internal-openapi.yaml](docs/pomelli-internal-openapi.yaml)
+- Architecture & auth notes: [docs/internal-api.md](docs/internal-api.md)
 
 ## Environment variables
 

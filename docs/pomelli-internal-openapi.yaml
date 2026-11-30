@@ -1,0 +1,940 @@
+openapi: 3.1.0
+info:
+  title: Google Pomelli Internal RPC API (Unofficial / Reverse-Engineered)
+  version: 0.1.0-observed-2026-11
+  summary: Reverse-engineered specification of google.internal.labs.sage.v1.LabsSageService
+  description: |
+    Unofficial, reverse-engineered OpenAPI 3.1 specification for the internal RPC backend
+    powering Google Labs Pomelli (`https://labs.google.com/pomelli`).
+
+    **Important notes:**
+    - This is an **undocumented, unversioned internal Google Labs API** (`LabsSageService`).
+    - All RPC endpoints use `POST` with `Content-Type: application/json+protobuf` (Google JSPB
+      positional JSON arrays, where proto field tag `N` maps to array index `N - 1` and omitted
+      fields are `null`).
+    - Endpoints marked `x-capture-status: live-observed` have request/response shapes verified
+      directly against redacted CDP network captures.
+    - Endpoints marked `x-capture-status: bundle-discovered` were extracted from Pomelli's
+      public frontend JS bundle (`google.internal.labs.sage.v1.LabsSageService/<Method>`).
+    - Real-time generation progress updates are streamed over Google's Signaler channel
+      (`https://signaler-pa.googleapis.com/punctual/multi-watch/channel`).
+
+servers:
+  - url: https://labssage-pa.clients6.google.com
+    description: Pomelli LabsSageService RPC gateway
+
+security:
+  - GoogleSessionCookies: []
+    GoogleApiKey: []
+    GoogleAuthUser: []
+
+tags:
+  - name: Account & Quotas
+    description: Account profile, settings, ID allocation, fonts, and usage limits
+  - name: Businesses & DNA
+    description: Business Profile / Business DNA CRUD, URL extraction, and websites
+  - name: Business Items
+    description: Generic BusinessItem store (Campaigns, Creatives, Catalog, Assets, Photoshoots)
+  - name: Campaigns & Creatives
+    description: Campaign ideation, brief/campaign generation, captions, and text overlays
+  - name: Photoshoot & Media
+    description: Image generation, photoshoot suggestions, upscaling, and video-to-GIF conversion
+  - name: Brand Book
+    description: Brand Book retrieval and PDF export
+  - name: Agent
+    description: Pomelli conversational agent sessions and streaming messages
+  - name: Integrations
+    description: Google Ads, Google Business Profile (GBP), Instagram, and Composio connectors
+
+components:
+  securitySchemes:
+    GoogleSessionCookies:
+      type: apiKey
+      in: header
+      name: Cookie
+      description: Browser Google session cookies paired with SAPISIDHASH Authorization header
+    GoogleApiKey:
+      type: apiKey
+      in: header
+      name: X-Goog-Api-Key
+      description: Public web-client Google API key embedded in Pomelli's frontend
+    GoogleAuthUser:
+      type: apiKey
+      in: header
+      name: X-Goog-AuthUser
+      description: Google account index in the browser session (e.g. "0")
+
+  parameters:
+    EncodeExecutableHeader:
+      name: X-Goog-Encode-Response-If-Executable
+      in: header
+      required: false
+      schema:
+        type: string
+        default: base64
+
+  schemas:
+    JspbArray:
+      type: array
+      description: |
+        Google JSPB positional JSON array (`application/json+protobuf`).
+        Field tag `N` maps to index `N-1`; unset fields are `null`.
+      items: {}
+
+    EmptyJspbRequest:
+      type: array
+      maxItems: 0
+      example: []
+
+    GetAccountResponse:
+      type: array
+      description: "[accountId, accountSettingsTuple]"
+      example:
+        - "<account_id>"
+        - [null, null, null, null, null, null, null, null, null, null, null, 1, [["20251106", 1, "1795534860381486"]], 1, 2, 2, null, null, null, null, null, 1, null, null, null, "en-US"]
+
+    AllocateIdsRequest:
+      type: array
+      description: "[count] — number of 22-char URL-safe resource IDs to pre-allocate"
+      prefixItems:
+        - type: integer
+          minimum: 1
+          example: 50
+      example: [50]
+
+    AllocateIdsResponse:
+      type: array
+      description: "[[id1, id2, ...]]"
+      prefixItems:
+        - type: array
+          items:
+            type: string
+      example: [["aSJXbgrgYp8fxhxdrz4_2f", "91Mz6_Oj5634a3uElUM_nO"]]
+
+    GetBusinessRequest:
+      type: array
+      description: "[] for default business, or [businessId, viewMask]"
+      example: ["<business_id>", 1]
+
+    GetBusinessResponse:
+      type: array
+      description: |
+        [[businessId, accountId, statusEnum, createdMicros, updatedMicros, businessProfileTuple]]
+        where businessProfileTuple[0]=name, [1]=overview, [11]=tagline, etc.
+      example:
+        - - "<business_id>"
+          - "<account_id>"
+          - 6
+          - "1795534854926423"
+          - "1796031736391009"
+          - ["example.com", "Business overview text..."]
+
+    ListBusinessItemsRequest:
+      type: array
+      description: |
+        [businessId, pageToken, pageSize, filter, itemTypeEnum]
+        Observed itemTypeEnum values: 1 (all/campaigns), 2 (campaign), 4 (creative).
+      prefixItems:
+        - type: string
+        - type: ["string", "null"]
+        - type: integer
+        - type: ["object", "array", "null"]
+        - type: integer
+      example: ["<business_id>", null, 100, null, 1]
+
+    GetBusinessItemsRequest:
+      type: array
+      description: "[businessId, [itemId1, itemId2, ...]]"
+      prefixItems:
+        - type: string
+        - type: array
+          items:
+            type: string
+      example: ["<business_id>", ["<item_id>"]]
+
+    BusinessItemListResponse:
+      type: array
+      description: |
+        [[ [businessId, itemId, itemTypeEnum, createdMicros, updatedMicros, payloadTuple], ... ]]
+      items:
+        type: array
+        items:
+          $ref: "#/components/schemas/JspbArray"
+
+    GetLimitInfoResponse:
+      type: array
+      description: Array of integer quota/entitlement flags
+      items:
+        type: integer
+      example: [1, 1, 1, 1, 1]
+
+    GetResourceInfoRequest:
+      type: array
+      description: "[[resourceId1, ...]]"
+      prefixItems:
+        - type: array
+          items:
+            type: string
+      example: [["<resource_id>"]]
+
+    GetResourceInfoResponse:
+      type: array
+      description: "[[ [resourceId, mimeType, ..., [flags]] ]]"
+      example: [[["<resource_id>", "image/png", null, null, null, null, null, null, null, [3]]]]
+
+  responses:
+    JspbOk:
+      description: Successful JSPB RPC response
+      content:
+        application/json+protobuf:
+          schema:
+            $ref: "#/components/schemas/JspbArray"
+
+paths:
+  # ───────────────────────── Account & Quotas ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetAccount:
+    post:
+      tags: [Account & Quotas]
+      operationId: getAccount
+      summary: Fetch current Pomelli account ID, terms acceptance, and locale settings
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/EmptyJspbRequest"
+      responses:
+        "200":
+          description: Account profile tuple
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/GetAccountResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/UpdateAccountSettings:
+    post:
+      tags: [Account & Quotas]
+      operationId: updateAccountSettings
+      summary: Update account preferences / consent flags
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/AllocateIds:
+    post:
+      tags: [Account & Quotas]
+      operationId: allocateIds
+      summary: Pre-allocate URL-safe resource IDs for client-side entity creation
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/AllocateIdsRequest"
+      responses:
+        "200":
+          description: Batch of allocated IDs
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/AllocateIdsResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetLimitInfo:
+    post:
+      tags: [Account & Quotas]
+      operationId: getLimitInfo
+      summary: Fetch feature entitlement / generation quota status flags
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/EmptyJspbRequest"
+      responses:
+        "200":
+          description: Limit/quota flags array
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/GetLimitInfoResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetResourceInfo:
+    post:
+      tags: [Account & Quotas]
+      operationId: getResourceInfo
+      summary: Fetch metadata (MIME type, status) for stored media resource IDs
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/GetResourceInfoRequest"
+      responses:
+        "200":
+          description: Resource metadata tuples
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/GetResourceInfoResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetAllowedFonts:
+    post:
+      tags: [Account & Quotas]
+      operationId: getAllowedFonts
+      summary: List supported brand fonts
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/SubmitFeedback:
+    post:
+      tags: [Account & Quotas]
+      operationId: submitFeedback
+      summary: Submit user feedback for a generated item
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Businesses & DNA ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ListBusinesses:
+    post:
+      tags: [Businesses & DNA]
+      operationId: listBusinesses
+      summary: List Business Profiles owned by the account
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetBusiness:
+    post:
+      tags: [Businesses & DNA]
+      operationId: getBusiness
+      summary: Fetch Business DNA / Business Profile (colors, fonts, values, aesthetic, tone, overview)
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/GetBusinessRequest"
+      responses:
+        "200":
+          description: Business Profile tuple
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/GetBusinessResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/MutateBusiness:
+    post:
+      tags: [Businesses & DNA]
+      operationId: mutateBusiness
+      summary: Create or update a Business Profile / Business DNA
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/DeleteBusiness:
+    post:
+      tags: [Businesses & DNA]
+      operationId: deleteBusiness
+      summary: Delete a Business Profile
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ExtractImagesFromUrl:
+    post:
+      tags: [Businesses & DNA]
+      operationId: extractImagesFromUrl
+      summary: Scrape brand/product images from a business website URL
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ExtractProductFromUrl:
+    post:
+      tags: [Businesses & DNA]
+      operationId: extractProductFromUrl
+      summary: Scrape product catalog metadata from a product page URL
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/RenderUrl:
+    post:
+      tags: [Businesses & DNA]
+      operationId: renderUrl
+      summary: Server-side render a website URL for visual brand analysis
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/InferCharacterAttributes:
+    post:
+      tags: [Businesses & DNA]
+      operationId: inferCharacterAttributes
+      summary: Infer AI model preference traits for consistent generated models
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetWebsite:
+    post:
+      tags: [Businesses & DNA]
+      operationId: getWebsite
+      summary: Fetch generated Pomelli website state for a business
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ValidateWebsiteSlug:
+    post:
+      tags: [Businesses & DNA]
+      operationId: validateWebsiteSlug
+      summary: Check availability/validity of a generated website slug
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Business Items ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ListBusinessItems:
+    post:
+      tags: [Business Items]
+      operationId: listBusinessItems
+      summary: List items (campaigns, creatives, assets, catalog entries) for a business
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/ListBusinessItemsRequest"
+      responses:
+        "200":
+          description: List of BusinessItem tuples
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/BusinessItemListResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetBusinessItems:
+    post:
+      tags: [Business Items]
+      operationId: getBusinessItems
+      summary: Batch-fetch BusinessItem records (campaigns, creatives, etc.) by ID
+      x-capture-status: live-observed
+      requestBody:
+        required: true
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/GetBusinessItemsRequest"
+      responses:
+        "200":
+          description: Requested BusinessItem tuples
+          content:
+            application/json+protobuf:
+              schema:
+                $ref: "#/components/schemas/BusinessItemListResponse"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/CreateBusinessItem:
+    post:
+      tags: [Business Items]
+      operationId: createBusinessItem
+      summary: Create a new BusinessItem (asset, catalog product, campaign record, etc.)
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/MutateBusinessItem:
+    post:
+      tags: [Business Items]
+      operationId: mutateBusinessItem
+      summary: Update an existing BusinessItem (edit copy, layout, status)
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/DeleteBusinessItem:
+    post:
+      tags: [Business Items]
+      operationId: deleteBusinessItem
+      summary: Delete a BusinessItem
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Campaigns & Creatives ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCampaignSuggestions:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCampaignSuggestions
+      summary: Generate suggested campaigns based on Business Profile
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCampaignIdeas:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCampaignIdeas
+      summary: Generate structured campaign brief ideas from a prompt
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCampaign:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCampaign
+      summary: Confirm brief and kick off server-side campaign creative generation
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCreativeIdeas:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCreativeIdeas
+      summary: Generate additional creative concepts within an existing campaign
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCreativeIdeaFromCreativeFrame:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCreativeIdeaFromCreativeFrame
+      summary: Derive a new creative variation from an existing creative frame
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCaption:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateCaption
+      summary: Generate social post caption copy for a creative
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateTextOverlays:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: generateTextOverlays
+      summary: Generate headline/CTA text overlays for a creative image
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetStillCreativeEditableLayout:
+    post:
+      tags: [Campaigns & Creatives]
+      operationId: getStillCreativeEditableLayout
+      summary: Retrieve editable text/image layer coordinates for a still creative
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Photoshoot & Media ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetPhotoshootSuggestions:
+    post:
+      tags: [Photoshoot & Media]
+      operationId: getPhotoshootSuggestions
+      summary: Fetch recommended photoshoot templates for a product image
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateImage:
+    post:
+      tags: [Photoshoot & Media]
+      operationId: generateImage
+      summary: Generate or edit images from prompt and optional reference images
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/UpscaleImage:
+    post:
+      tags: [Photoshoot & Media]
+      operationId: upscaleImage
+      summary: Upscale a generated creative or photoshoot image
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ConvertVideoToGif:
+    post:
+      tags: [Photoshoot & Media]
+      operationId: convertVideoToGif
+      summary: Convert an animated video creative to GIF
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Brand Book ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetBrandBook:
+    post:
+      tags: [Brand Book]
+      operationId: getBrandBook
+      summary: Fetch Brand Book structure and publish state
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetBrandBookPdf:
+    post:
+      tags: [Brand Book]
+      operationId: getBrandBookPdf
+      summary: Render or fetch downloadable PDF for the Brand Book
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Agent ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/CreateAgentSession:
+    post:
+      tags: [Agent]
+      operationId: createAgentSession
+      summary: Start a Pomelli Agent chat session for a business
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/StreamMessageAgent:
+    post:
+      tags: [Agent]
+      operationId: streamMessageAgent
+      summary: Send a message and stream responses from the Pomelli Agent
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  # ───────────────────────── Integrations ─────────────────────────
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ListAdsCustomers:
+    post:
+      tags: [Integrations]
+      operationId: listAdsCustomers
+      summary: List linked Google Ads customer accounts
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/AddAdsAsset:
+    post:
+      tags: [Integrations]
+      operationId: addAdsAsset
+      summary: Export a creative asset to Google Ads
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ListGbpListings:
+    post:
+      tags: [Integrations]
+      operationId: listGbpListings
+      summary: List Google Business Profile (GBP) locations for linking
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/LinkGbpProfile:
+    post:
+      tags: [Integrations]
+      operationId: linkGbpProfile
+      summary: Link a Google Business Profile listing to the Pomelli business
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetInstagramProfile:
+    post:
+      tags: [Integrations]
+      operationId: getInstagramProfile
+      summary: Fetch connected Instagram profile info
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/PublishToInstagram:
+    post:
+      tags: [Integrations]
+      operationId: publishToInstagram
+      summary: Publish a generated creative directly to Instagram
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ComposioLinkConnectedAccount:
+    post:
+      tags: [Integrations]
+      operationId: composioLinkConnectedAccount
+      summary: Initiate third-party social/marketing account OAuth via Composio
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/ComposioDisconnectConnectedAccount:
+    post:
+      tags: [Integrations]
+      operationId: composioDisconnectConnectedAccount
+      summary: Disconnect a linked Composio account
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
+
+  /$rpc/google.internal.labs.sage.v1.LabsSageService/GetUpdatedComposioConnectedAccount:
+    post:
+      tags: [Integrations]
+      operationId: getUpdatedComposioConnectedAccount
+      summary: Refresh connection state of a linked Composio account
+      x-capture-status: bundle-discovered
+      requestBody:
+        content:
+          application/json+protobuf:
+            schema:
+              $ref: "#/components/schemas/JspbArray"
+      responses:
+        "200":
+          $ref: "#/components/responses/JspbOk"
