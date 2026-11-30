@@ -40,6 +40,18 @@ func IsPomelliURL(rawURL string) bool {
 	return u.Path == "/pomelli" || strings.HasPrefix(u.Path, "/pomelli/")
 }
 
+// IsPomelliAboutURL reports whether rawURL is the logged-out /pomelli/about landing page.
+func IsPomelliAboutURL(rawURL string) bool {
+	if !IsPomelliURL(rawURL) {
+		return false
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return strings.TrimRight(u.Path, "/") == "/pomelli/about"
+}
+
 // AllowAnyURLFromEnv reports whether POMELLI_ALLOW_ANY_URL is explicitly enabled.
 func AllowAnyURLFromEnv() bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("POMELLI_ALLOW_ANY_URL")))

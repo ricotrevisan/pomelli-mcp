@@ -113,16 +113,26 @@ func (c *Client) ensurePageLocked(ctx context.Context) (*rod.Page, error) {
 		return nil, fmt.Errorf("list Chrome tabs: %w", err)
 	}
 
-	var target *rod.Page
+	var target, aboutFallback *rod.Page
 	for _, pg := range pages {
 		info, err := pg.Info()
 		if err != nil {
 			continue
 		}
-		if IsPomelliURL(info.URL) {
-			target = pg
-			break
+		if !IsPomelliURL(info.URL) {
+			continue
 		}
+		if IsPomelliAboutURL(info.URL) {
+			if aboutFallback == nil {
+				aboutFallback = pg
+			}
+			continue
+		}
+		target = pg
+		break
+	}
+	if target == nil {
+		target = aboutFallback
 	}
 	if target == nil {
 		pg, err := b.Page(proto.TargetCreateTarget{URL: AppURL})

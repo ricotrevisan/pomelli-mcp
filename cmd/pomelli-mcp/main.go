@@ -173,13 +173,44 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 
 	case "campaign":
 		brief := fs.String("brief", "", "campaign brief text (required)")
+		aspect := fs.String("aspect", "", "optional aspect ratio: story, square, or feed")
 		if err := fs.Parse(args); err != nil {
 			return nil, err
 		}
 		if *brief == "" {
 			return nil, fmt.Errorf("--brief is required")
 		}
-		return drv.CreateCampaign(ctx, *brief)
+		return drv.CreateCampaign(ctx, *brief, *aspect)
+
+	case "photoshoot":
+		prompt := fs.String("prompt", "", "text prompt for 'Generate or edit an image'")
+		imagePath := fs.String("image", "", "local product image path for product photoshoot")
+		assetIndex := fs.Int("asset-index", -1, "0-based DNA/Catalog asset index for product photoshoot")
+		aspect := fs.String("aspect", "", "optional aspect ratio: story, square, or feed")
+		outDir := fs.String("out", "", "optional directory to download generated images")
+		timeout := fs.Int("timeout", 300, "timeout in seconds")
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		return drv.CreatePhotoshoot(ctx, driver.PhotoshootOptions{
+			Prompt:      *prompt,
+			ImagePath:   *imagePath,
+			AssetIndex:  *assetIndex,
+			AspectRatio: *aspect,
+			OutDir:      *outDir,
+			Timeout:     time.Duration(*timeout) * time.Second,
+		})
+
+	case "brand-book":
+		coverIndex := fs.Int("cover", 0, "0-based cover index in Brand Book wizard")
+		timeout := fs.Int("timeout", 300, "timeout in seconds")
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		return drv.CreateBrandBook(ctx, driver.BrandBookOptions{
+			CoverIndex: *coverIndex,
+			Timeout:    time.Duration(*timeout) * time.Second,
+		})
 
 	case "download":
 		outDir := fs.String("out", "downloads", "output directory")
@@ -226,7 +257,9 @@ CLI Commands:
   read                               Read visible page text (up to 12,000 chars)
   wait [--timeout 300]               Wait for UI progress indicators to settle
   dna --url <business-url>           Extract Business DNA from website URL
-  campaign --brief "<brief>"         Create a campaign from a brief
+  campaign --brief "<brief>" [--aspect square] Create a campaign from a brief
+  photoshoot --prompt "<p>" [--aspect square] [--out dir] Run Photoshoot (prompt or --image/--asset-index)
+  brand-book [--cover 0]             Open or generate the Brand Book
   download [--out dir] [--min-px 200] Download generated assets
   js --expr "<js>"                   Evaluate JS on the Pomelli page
 

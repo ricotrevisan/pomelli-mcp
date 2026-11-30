@@ -171,6 +171,37 @@ func TestUploadViaRejectsMissingFileBeforeCDP(t *testing.T) {
 	}
 }
 
+func TestNormalizeAspectRatio(t *testing.T) {
+	cases := map[string]string{
+		"":             "",
+		"story":        "Story (9:16)",
+		"9:16":         "Story (9:16)",
+		"SQUARE":       "Square (1:1)",
+		"1:1":          "Square (1:1)",
+		"feed":         "Feed (4:5)",
+		"4:5":          "Feed (4:5)",
+		"Square (1:1)": "Square (1:1)",
+	}
+	for in, want := range cases {
+		got, err := NormalizeAspectRatio(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeAspectRatio(%q) = (%q, %v), want (%q, nil)", in, got, err, want)
+		}
+	}
+	if _, err := NormalizeAspectRatio("16:9"); err == nil {
+		t.Errorf("expected unsupported aspect ratio 16:9 to error")
+	}
+}
+
+func TestIsPomelliAboutURL(t *testing.T) {
+	if !IsPomelliAboutURL("https://labs.google.com/pomelli/about/") {
+		t.Errorf("expected /pomelli/about/ to match")
+	}
+	if IsPomelliAboutURL("https://labs.google.com/pomelli/campaigns") {
+		t.Errorf("expected /pomelli/campaigns not to match about")
+	}
+}
+
 func TestResolveCDPWSURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/json/version" {

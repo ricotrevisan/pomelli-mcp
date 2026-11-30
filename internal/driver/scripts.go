@@ -176,7 +176,8 @@ const busyCheckJS = `(phrases) => {
     'mat-progress-spinner',
     '[class*="spinner" i]',
     '[class*="skeleton" i]',
-    '[class*="shimmer" i]',
+    'app-shimmer-loader',
+    '[class*="shimmer-loader" i]',
   ].join(',');
   for (const el of document.querySelectorAll(progressSel)) {
     if (!isVisible(el)) continue;

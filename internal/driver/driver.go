@@ -314,7 +314,8 @@ func (c *Client) Goto(ctx context.Context, rawURL string) (GotoResult, error) {
 			return fmt.Errorf("navigate to %s: %w", safeURL, err)
 		}
 		_ = p.WaitLoad()
-		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+		waitForHydration(ctx, p, 5*time.Second)
+		if err := sleepCtx(ctx, 800*time.Millisecond); err != nil {
 			return err
 		}
 		u, _, err := pageURLAndTitle(p)
@@ -782,20 +783,22 @@ func waitForURLSubstring(ctx context.Context, p *rod.Page, substr string, timeou
 }
 
 // CreateCampaign runs the full campaign creation flow: readiness check -> fill brief ->
-// Generate Brief -> wait -> Confirm -> wait for /campaigns/ -> detect failures.
-func (c *Client) CreateCampaign(ctx context.Context, brief string) (CampaignResult, error) {
+// optional aspect ratio -> Generate Brief -> wait -> Confirm -> wait for /campaigns/ -> detect failures.
+func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) (CampaignResult, error) {
 	if strings.TrimSpace(brief) == "" {
 		return CampaignResult{}, errors.New("brief must not be empty")
 	}
+	aspectLabel, err := NormalizeAspectRatio(aspectRatio)
+	if err != nil {
+		return CampaignResult{}, err
+	}
 	var res CampaignResult
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(AppURL); err != nil {
+	err = c.withPage(ctx, func(p *rod.Page) error {
+		if err := p.Navigate(CampaignsURL); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
-		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
-			return err
-		}
+		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
 		if err := c.statusOnPage(p, &st); err != nil {
@@ -811,14 +814,19 @@ func (c *Client) CreateCampaign(ctx context.Context, brief string) (CampaignResu
 			return nil
 		}
 
-		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+		if err := sleepCtx(ctx, 1000*time.Millisecond); err != nil {
 			return err
 		}
 		if _, err := fillFirstInputOnPage(ctx, p, brief, ""); err != nil {
 			return err
 		}
-		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
+		if err := sleepCtx(ctx, 400*time.Millisecond); err != nil {
 			return err
+		}
+		if aspectLabel != "" {
+			if err := selectAspectRatioOnPage(ctx, p, aspectLabel); err != nil {
+				return err
+			}
 		}
 		if _, err := clickTextOnPage(ctx, p, "Generate Brief"); err != nil {
 			return err
@@ -852,7 +860,7 @@ func (c *Client) CreateCampaign(ctx context.Context, brief string) (CampaignResu
 		}
 
 		campaignReached := waitForURLSubstring(ctx, p, "/campaigns/", 240*time.Second)
-		idleCampaign, err := waitIdleOnPage(ctx, p, 3*time.Second, 180*time.Second, nil)
+		idleCampaign, err := waitIdleOnPage(ctx, p, 3*time.Second, 300*time.Second, nil)
 		if err != nil {
 			return err
 		}

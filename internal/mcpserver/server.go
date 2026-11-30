@@ -20,7 +20,9 @@ type Driver interface {
 	FillFirstInput(ctx context.Context, value, selector string) (driver.FillResult, error)
 	PressKey(ctx context.Context, keySpec string) (driver.PressResult, error)
 	ExtractDNA(ctx context.Context, businessURL string) (driver.DNAResult, error)
-	CreateCampaign(ctx context.Context, brief string) (driver.CampaignResult, error)
+	CreateCampaign(ctx context.Context, brief, aspectRatio string) (driver.CampaignResult, error)
+	CreatePhotoshoot(ctx context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error)
+	CreateBrandBook(ctx context.Context, opts driver.BrandBookOptions) (driver.BrandBookResult, error)
 	WaitIdle(ctx context.Context, timeout time.Duration) (driver.WaitResult, error)
 	ReadPage(ctx context.Context) (driver.ReadPageResult, error)
 	DownloadImages(ctx context.Context, outDir string, minPx int) (driver.DownloadResult, error)
@@ -68,7 +70,22 @@ type dnaInput struct {
 }
 
 type campaignInput struct {
-	Brief string `json:"brief" jsonschema:"Marketing campaign brief text"`
+	Brief       string `json:"brief" jsonschema:"Marketing campaign brief text"`
+	AspectRatio string `json:"aspect_ratio,omitempty" jsonschema:"Optional aspect ratio: story (9:16), square (1:1), or feed (4:5)"`
+}
+
+type photoshootInput struct {
+	Prompt      string `json:"prompt,omitempty" jsonschema:"Text prompt for prompt-based image generation ('Generate or edit an image')"`
+	ImagePath   string `json:"image_path,omitempty" jsonschema:"Local product image file path for template-based product photoshoot"`
+	AssetIndex  *int   `json:"asset_index,omitempty" jsonschema:"0-based index of an existing Business DNA/Catalog asset for template-based product photoshoot"`
+	AspectRatio string `json:"aspect_ratio,omitempty" jsonschema:"Optional aspect ratio: story (9:16), square (1:1), or feed (4:5)"`
+	OutDir      string `json:"out_dir,omitempty" jsonschema:"Optional output directory to automatically download generated images"`
+	TimeoutS    int    `json:"timeout_s,omitempty" jsonschema:"Maximum seconds to wait for renders (default 300)"`
+}
+
+type brandBookInput struct {
+	CoverIndex int `json:"cover_index,omitempty" jsonschema:"0-based cover index in Step 1 of the Brand Book wizard (default 0)"`
+	TimeoutS   int `json:"timeout_s,omitempty" jsonschema:"Maximum seconds to wait for Brand Book generation (default 300)"`
 }
 
 type waitInput struct {
@@ -162,9 +179,47 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_create_campaign",
-		Description: "Create a full campaign from a text brief: check readiness -> fill prompt -> Generate Brief -> Confirm -> wait for campaign URL. Call pomelli_wait_done before downloading assets.",
+		Description: "Create a full campaign from a text brief (with optional aspect_ratio: story/square/feed): check readiness -> fill prompt -> select aspect ratio -> Generate Brief -> Confirm -> wait for campaign URL.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in campaignInput) (*mcp.CallToolResult, driver.CampaignResult, error) {
-		res, err := drv.CreateCampaign(ctx, in.Brief)
+		res, err := drv.CreateCampaign(ctx, in.Brief, in.AspectRatio)
+		return nil, res, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "pomelli_photoshoot",
+		Description: "Run a Pomelli Photoshoot: pass `prompt` for 'Generate or edit an image', OR `image_path` / `asset_index` for 'Create a product photoshoot'. Supports `aspect_ratio` (story/square/feed) and optional `out_dir` auto-download.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in photoshootInput) (*mcp.CallToolResult, driver.PhotoshootResult, error) {
+		assetIdx := -1
+		if in.AssetIndex != nil {
+			assetIdx = *in.AssetIndex
+		}
+		timeout := 300 * time.Second
+		if in.TimeoutS > 0 {
+			timeout = time.Duration(in.TimeoutS) * time.Second
+		}
+		res, err := drv.CreatePhotoshoot(ctx, driver.PhotoshootOptions{
+			Prompt:      in.Prompt,
+			ImagePath:   in.ImagePath,
+			AssetIndex:  assetIdx,
+			AspectRatio: in.AspectRatio,
+			OutDir:      in.OutDir,
+			Timeout:     timeout,
+		})
+		return nil, res, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "pomelli_brand_book",
+		Description: "Open Pomelli's Brand Book and complete the 2-step Brand Book wizard (picking `cover_index`, default 0) if not yet generated, returning the Brand Book content and screenshot.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in brandBookInput) (*mcp.CallToolResult, driver.BrandBookResult, error) {
+		timeout := 300 * time.Second
+		if in.TimeoutS > 0 {
+			timeout = time.Duration(in.TimeoutS) * time.Second
+		}
+		res, err := drv.CreateBrandBook(ctx, driver.BrandBookOptions{
+			CoverIndex: in.CoverIndex,
+			Timeout:    timeout,
+		})
 		return nil, res, err
 	})
 

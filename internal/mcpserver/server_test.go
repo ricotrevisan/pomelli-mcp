@@ -57,8 +57,16 @@ func (fakeDriver) ExtractDNA(_ context.Context, businessURL string) (driver.DNAR
 	return driver.DNAResult{Done: true, URL: businessURL}, nil
 }
 
-func (fakeDriver) CreateCampaign(_ context.Context, brief string) (driver.CampaignResult, error) {
+func (fakeDriver) CreateCampaign(_ context.Context, brief, _ string) (driver.CampaignResult, error) {
 	return driver.CampaignResult{OK: true, CampaignReached: true, URL: "https://labs.google.com/pomelli/campaigns/1", Body: brief}, nil
+}
+
+func (fakeDriver) CreatePhotoshoot(_ context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error) {
+	return driver.PhotoshootResult{OK: true, Mode: "prompt", AspectRatio: opts.AspectRatio, URL: driver.PhotoshootURL}, nil
+}
+
+func (fakeDriver) CreateBrandBook(_ context.Context, _ driver.BrandBookOptions) (driver.BrandBookResult, error) {
+	return driver.BrandBookResult{OK: true, URL: driver.BrandBookURL}, nil
 }
 
 func (fakeDriver) WaitIdle(_ context.Context, _ time.Duration) (driver.WaitResult, error) {
@@ -111,8 +119,8 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 	for _, tool := range list.Tools {
 		names[tool.Name] = true
 	}
-	if !names["pomelli_upload"] {
-		t.Errorf("expected pomelli_upload tool to be registered")
+	if !names["pomelli_upload"] || !names["pomelli_photoshoot"] || !names["pomelli_brand_book"] {
+		t.Errorf("expected pomelli_upload, pomelli_photoshoot, and pomelli_brand_book tools to be registered: %v", names)
 	}
 	if names["pomelli_js"] {
 		t.Errorf("expected pomelli_js to be disabled by default")
