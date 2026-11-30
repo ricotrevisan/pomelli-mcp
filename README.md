@@ -32,7 +32,13 @@ Launch Chrome with a dedicated profile and the CDP port open, then sign in to Po
 Start-Process "chrome.exe" -ArgumentList '--remote-debugging-port=9222','--user-data-dir=C:\pomelli-chrome-profile','https://labs.google.com/pomelli'
 ```
 
-**macOS / Linux:**
+**macOS:**
+```bash
+open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir="$HOME/.pomelli-chrome-profile" https://labs.google.com/pomelli
+# (Brave Browser / Chromium work identically with the same --args)
+```
+
+**Linux:**
 ```bash
 google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.pomelli-chrome-profile" https://labs.google.com/pomelli
 ```
@@ -59,7 +65,8 @@ claude mcp add pomelli -- python /absolute/path/to/pomelli_mcp.py
 | `pomelli_download_assets(out_dir)` | Download all generated images on the current page |
 | `pomelli_read_page` | Read the page text (DNA, campaign copy, ideas) |
 | `pomelli_snapshot` | Dump visible UI elements + screenshot (for navigation) |
-| `pomelli_goto / click / fill / press / js` | Low-level escape hatches |
+| `pomelli_upload(click_target, file_path)` | Safely upload a local file (intercepts file chooser to avoid Chrome deadlock) |
+| `pomelli_goto / click / fill / press` | Low-level escape hatches (`pomelli_goto` restricted to Pomelli URLs by default; set `POMELLI_ENABLE_UNSAFE_JS=1` to enable `pomelli_js`) |
 
 ## CLI (no MCP client needed)
 
