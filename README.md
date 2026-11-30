@@ -1,41 +1,39 @@
-# pomelli-mcp
+# pomelli-mcp (Go rewrite)
 
-**Unofficial MCP server + Python driver for [Pomelli](https://labs.google.com/pomelli), Google Labs' AI marketing tool.**
+**Unofficial MCP server + native CDP driver for [Pomelli](https://labs.google.com/pomelli), Google Labs' AI marketing tool — written in pure Go.**
 
-Pomelli builds a "Business DNA" from your website and generates on-brand marketing campaigns (copy + images). It's great — but it has **no public API**. This project bridges that gap: it drives *your own logged-in browser session* via Chrome DevTools Protocol (CDP) + Playwright, and exposes the whole flow as [MCP](https://modelcontextprotocol.io) tools so any MCP client (Claude Code, Claude Desktop, Cursor...) can create campaigns and download assets programmatically.
+Single static binary, zero Node.js / Playwright / Python runtime dependencies. It talks directly to your logged-in Chrome / Brave / Chromium browser over Chrome DevTools Protocol (CDP) via [`go-rod/rod`](https://github.com/go-rod/rod) and exposes Pomelli workflows over stdio using the official [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk).
 
+```text
+your MCP client ──► pomelli-mcp (Go binary) ──► CDP ws://localhost:9222 ──► your logged-in Chrome/Brave ──► Pomelli
 ```
-your MCP client ──► pomelli_mcp.py (FastMCP) ──► pomelli_driver.py ──► CDP :9222 ──► your logged-in Chrome ──► Pomelli
-```
 
-## Why CDP attach instead of a headless browser?
+## Key improvements over the original Python prototype
 
-- **No credentials handled.** You log in once, in a normal visible Chrome window. The session lives in a dedicated Chrome profile. The tool never sees your password.
-- **Survives across runs.** No re-login, no cookie juggling.
-- The same pattern works for automating any logged-in web app that lacks an API.
+- **Zero runtime dependencies:** One compiled binary (`pomelli-mcp`) serves both MCP stdio and CLI subcommands.
+- **Persistent CDP session + mutex locking:** Reuses one WebSocket session across MCP tool calls so Pomelli's dropdowns/modals stay open, and serializes concurrent MCP requests.
+- **Protocol-level file chooser interception:** Enables `Page.setInterceptFileChooserDialog` on attach and exposes `pomelli_upload`, preventing native OS file dialogs from deadlocking Chrome.
+- **Security hardening:** `pomelli_goto` is restricted to `https://labs.google.com/pomelli*` (`POMELLI_ALLOW_ANY_URL=1` to override) and `pomelli_js` is disabled by default (`POMELLI_ENABLE_UNSAFE_JS=1` to opt in).
+- **Accurate state & idle detection:** Detects `/pomelli/about/` and non-English `accounts.google.com` redirects accurately, scopes `wait_idle` to visible progress/status elements (no 5-minute hangs on briefs containing words like "generating" or "building"), and surfaces clickable onboarding cards in `pomelli_snapshot`.
+- **Resilient asset downloads:** Supports `http(s):`, `blob:`, and `data:` images, deduplicates by full URL + SHA-256 content hash, maps MIME extensions (`.png`, `.jpg`, `.webp`, `.avif`, `.svg`), and reports per-asset errors.
 
 ## Setup
 
-### 1. Install
+### 1. Build
 
 ```bash
-pip install -r requirements.txt
-playwright install chromium   # only if you don't have Chrome installed
+go build -o bin/pomelli-mcp ./cmd/pomelli-mcp
 ```
 
-### 2. One-time login (the only human step)
+### 2. One-time browser login
 
-Launch Chrome with a dedicated profile and the CDP port open, then sign in to Pomelli:
-
-**Windows (PowerShell):**
-```powershell
-Start-Process "chrome.exe" -ArgumentList '--remote-debugging-port=9222','--user-data-dir=C:\pomelli-chrome-profile','https://labs.google.com/pomelli'
-```
+Launch Chrome (or Brave / Chromium) with a dedicated profile and CDP enabled, then sign in to Pomelli:
 
 **macOS:**
 ```bash
 open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir="$HOME/.pomelli-chrome-profile" https://labs.google.com/pomelli
-# (Brave Browser / Chromium work identically with the same --args)
+# Brave Browser works identically:
+# open -na "Brave Browser" --args --remote-debugging-port=9222 --user-data-dir="$HOME/.pomelli-chrome-profile" https://labs.google.com/pomelli
 ```
 
 **Linux:**
@@ -43,61 +41,57 @@ open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir="$H
 google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.pomelli-chrome-profile" https://labs.google.com/pomelli
 ```
 
-Sign in with Google, accept Pomelli's terms. Done forever (the profile persists the session).
+**Windows (PowerShell):**
+```powershell
+Start-Process "chrome.exe" -ArgumentList '--remote-debugging-port=9222','--user-data-dir=C:\pomelli-chrome-profile','https://labs.google.com/pomelli'
+```
+
+Sign in with Google and accept Pomelli's terms. The session persists in that profile.
 
 ### 3. Register the MCP server
 
 **Claude Code:**
 ```bash
-claude mcp add pomelli -- python /absolute/path/to/pomelli_mcp.py
+claude mcp add -s user pomelli -- /absolute/path/to/bin/pomelli-mcp
 ```
 
-**Any other MCP client:** stdio server, command `python pomelli_mcp.py`.
+**Any other MCP client:** stdio server, command `/absolute/path/to/bin/pomelli-mcp`.
 
 ## MCP tools
 
 | Tool | What it does |
 |---|---|
-| `pomelli_status` | Session state: logged in? geo-available? ready? |
-| `pomelli_extract_dna(business_url)` | Build the Business DNA from your website (1-5 min) |
-| `pomelli_create_campaign(brief)` | Full flow: brief → Generate Brief → Confirm → campaign URL |
-| `pomelli_wait_done(timeout_s)` | Wait until generation finishes (don't download early!) |
-| `pomelli_download_assets(out_dir)` | Download all generated images on the current page |
-| `pomelli_read_page` | Read the page text (DNA, campaign copy, ideas) |
-| `pomelli_snapshot` | Dump visible UI elements + screenshot (for navigation) |
-| `pomelli_upload(click_target, file_path)` | Safely upload a local file (intercepts file chooser to avoid Chrome deadlock) |
-| `pomelli_goto / click / fill / press` | Low-level escape hatches (`pomelli_goto` restricted to Pomelli URLs by default; set `POMELLI_ENABLE_UNSAFE_JS=1` to enable `pomelli_js`) |
+| `pomelli_status` | Session state: on Pomelli? logged in? geo-available? ready? |
+| `pomelli_snapshot` | Dump visible UI elements, clickable cards, headings + screenshot |
+| `pomelli_read_page` | Read visible page text (DNA, campaign copy, ideas) |
+| `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL |
+| `pomelli_create_campaign(brief)` | Full flow: readiness check → brief → Generate Brief → Confirm → campaign URL |
+| `pomelli_wait_done(timeout_s)` | Wait until UI progress indicators settle |
+| `pomelli_download_assets(out_dir, min_px)` | Download generated images (`http`, `blob`, `data`) with SHA-256 dedup |
+| `pomelli_upload(click_target, file_path)` | Upload a local file safely via CDP file chooser interception |
+| `pomelli_goto / click / fill / press` | Low-level navigation and interaction tools |
+| `pomelli_js` | Arbitrary JS evaluation (**disabled by default**; set `POMELLI_ENABLE_UNSAFE_JS=1`) |
 
-## CLI (no MCP client needed)
+## CLI usage (same binary)
 
 ```bash
-python pomelli_driver.py status
-python pomelli_driver.py dna --url https://your-business.com
-python examples/create_campaign.py "Lead generation campaign for a family bakery in Austin. Offer: free tasting for catering orders 50+. Friendly tone, no hype. CTA: book via website." ./out
+./bin/pomelli-mcp status
+./bin/pomelli-mcp snapshot
+./bin/pomelli-mcp read
+./bin/pomelli-mcp click --text "From scratch"
+./bin/pomelli-mcp upload --text "Upload" --file ./product.png
+./bin/pomelli-mcp wait --timeout 300
+./bin/pomelli-mcp download --out ./out
 ```
 
-## Product Photoshoot & Catalog
+## Environment variables
 
-Beyond campaigns, Pomelli has a **Photoshoot** section (`/photoshoot`) that takes a *real* product photo and renders professional template shots (flat-lay, on-model, lifestyle) — much higher brand fidelity than letting the model invent your product. See `examples/product_photoshoot.py` for the full automated flow.
-
-There's also a **Catalog** (`/bdna/catalog`): Pomelli scrapes your product website and builds a product catalog usable in campaigns and photoshoots. Trigger it once via the "Get started" button on that page (automatable with `click`).
-
-## Field notes (learned the hard way)
-
-- **Wait for generation to finish before downloading.** Grabbing images early returns stale content. `wait_idle` polls until "generating/creating/..." disappears from the page.
-- **Always filter clicks by visibility.** Hidden menu options exist in the DOM; clicking by text alone hits the wrong node.
-- **"Experiencing high demand" can kill a whole campaign.** Detect `failed` in the page text and just re-create — it's cheap.
-- **Never click an upload button without intercepting the file chooser.** A native OS dialog opens and blocks the entire Chrome process — CDP included. Use the `upload` command (`expect_file_chooser` + `set_files`). If you do get stuck, close the blocked tab via the CDP HTTP endpoint (`/json/close/<targetId>`) — no need to touch the user's desktop.
-- **Run multi-step UI flows in ONE session.** Pomelli's dropdowns/modals close when the CDP client reconnects between CLI invocations.
-- **Language:** Pomelli's UI is English-only, but adding *"Write the copy in Spanish (Colombia)"* (or any language) to the brief usually produces localized copy. Not 100% consistent — check the output.
-- **Free beta limits:** ~300 image generations/month (as of mid-2026).
-- Pomelli also has **Photoshoot**, **Catalog** and **Brand Book** sections — automatable with the same low-level tools (`snapshot` + `click` + `fill`).
-
-## Disclaimers
-
-- Unofficial. Not affiliated with or endorsed by Google. "Pomelli" is a Google Labs experiment.
-- This automates **your own session** for **your own business content**. Use reasonably; respect [Google's Terms of Service](https://policies.google.com/terms) and Pomelli's usage limits. It may break whenever the Pomelli UI changes.
-- Anything generated still needs human review before publishing — AI invents products and mangles prices like everyone else.
+| Variable | Default | Purpose |
+|---|---|---|
+| `POMELLI_CDP_URL` | `http://localhost:9222` | Chrome CDP HTTP or WebSocket endpoint |
+| `POMELLI_DEBUG_DIR` | `./.debug` | Directory for debug screenshots |
+| `POMELLI_ALLOW_ANY_URL` | `0` | Set to `1` to allow `pomelli_goto` outside `https://labs.google.com/pomelli*` |
+| `POMELLI_ENABLE_UNSAFE_JS` | `0` | Set to `1` to expose `pomelli_js` in MCP mode |
 
 ## License
 

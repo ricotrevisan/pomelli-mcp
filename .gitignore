@@ -1,8 +1,11 @@
-__pycache__/
-*.pyc
 .debug/
 downloads/
 out/
+bin/
+pomelli-mcp
 *.png
 *.jpg
+*.webp
 .venv/
+__pycache__/
+*.pyc

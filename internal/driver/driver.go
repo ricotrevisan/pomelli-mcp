@@ -1,0 +1,909 @@
+package driver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/input"
+	"github.com/go-rod/rod/lib/proto"
+)
+
+// DefaultBusyPhrases are matched only against short visible status/progress UI elements,
+// never against arbitrary body copy or marketing briefs.
+var DefaultBusyPhrases = []string{
+	"generating...",
+	"creating...",
+	"analyzing...",
+	"loading...",
+	"building...",
+	"generating your",
+	"creating your",
+	"analyzing your",
+	"building your",
+	"may take a few minutes",
+	"please wait",
+}
+
+// StatusResult describes the current Pomelli browser session state.
+type StatusResult struct {
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	OnPomelli  bool   `json:"on_pomelli"`
+	NeedsLogin bool   `json:"needs_login"`
+	GeoBlocked bool   `json:"geo_blocked"`
+	Ready      bool   `json:"ready"`
+	Screenshot string `json:"screenshot"`
+}
+
+// UIElement represents a visible interactive element or heading from Snapshot.
+type UIElement struct {
+	Kind string `json:"kind"`
+	Tag  string `json:"tag"`
+	Text string `json:"text"`
+	Aria string `json:"aria"`
+	PH   string `json:"ph"`
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
+	W    int    `json:"w"`
+	H    int    `json:"h"`
+}
+
+// SnapshotResult is returned by Snapshot.
+type SnapshotResult struct {
+	URL        string      `json:"url"`
+	Title      string      `json:"title"`
+	Elements   []UIElement `json:"els"`
+	Screenshot string      `json:"screenshot"`
+}
+
+// GotoResult is returned by Goto.
+type GotoResult struct {
+	URL        string `json:"url"`
+	Screenshot string `json:"screenshot"`
+}
+
+// ClickResult is returned by ClickText.
+type ClickResult struct {
+	Clicked    string `json:"clicked"`
+	Matches    int    `json:"matches"`
+	Via        string `json:"via"`
+	Screenshot string `json:"screenshot"`
+}
+
+// UploadResult is returned by UploadVia.
+type UploadResult struct {
+	Uploaded   string `json:"uploaded"`
+	Via        string `json:"via"`
+	Screenshot string `json:"screenshot"`
+}
+
+// FillResult is returned by FillFirstInput.
+type FillResult struct {
+	Filled string `json:"filled"`
+	Mode   string `json:"mode"`
+}
+
+// PressResult is returned by PressKey.
+type PressResult struct {
+	Pressed string `json:"pressed"`
+}
+
+// TypeResult is returned by TypeText.
+type TypeResult struct {
+	Typed string `json:"typed"`
+}
+
+// WaitResult is returned by WaitIdle.
+type WaitResult struct {
+	Idle       bool   `json:"idle"`
+	Screenshot string `json:"screenshot"`
+}
+
+// ReadPageResult is returned by ReadPage.
+type ReadPageResult struct {
+	URL  string `json:"url"`
+	Body string `json:"body"`
+}
+
+// DNAResult is returned by ExtractDNA.
+type DNAResult struct {
+	Done       bool   `json:"done"`
+	URL        string `json:"url"`
+	Body       string `json:"body"`
+	Screenshot string `json:"screenshot"`
+}
+
+// CampaignResult is returned by CreateCampaign.
+type CampaignResult struct {
+	OK              bool          `json:"ok"`
+	Error           string        `json:"error,omitempty"`
+	CampaignReached bool          `json:"campaign_reached"`
+	Idle            bool          `json:"idle"`
+	FailedDetected  bool          `json:"failed_detected"`
+	URL             string        `json:"url"`
+	Body            string        `json:"body,omitempty"`
+	Screenshot      string        `json:"screenshot,omitempty"`
+	Status          *StatusResult `json:"status,omitempty"`
+}
+
+// ShotResult is returned by Shot.
+type ShotResult struct {
+	Screenshot string `json:"screenshot"`
+}
+
+// JSResult is returned by EvalJS.
+type JSResult struct {
+	Result any `json:"result"`
+}
+
+// EvaluateStatus computes session readiness from URL, title, and visible body text.
+func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
+	bodyLC := strings.ToLower(bodyText)
+	parsed, _ := url.Parse(pageURL)
+	var host, path string
+	if parsed != nil {
+		host = strings.ToLower(parsed.Hostname())
+		path = strings.TrimRight(parsed.Path, "/")
+	}
+
+	onPomelli := IsPomelliURL(pageURL)
+	isLoginHost := host == "accounts.google.com"
+	isAboutPage := onPomelli && path == "/pomelli/about"
+
+	needsLogin := isLoginHost || isAboutPage ||
+		strings.Contains(bodyLC, "sign in") ||
+		strings.Contains(bodyLC, "use your google account") ||
+		strings.Contains(bodyLC, "let's get started")
+
+	geoBlocked := strings.Contains(bodyLC, "not available in your country") ||
+		strings.Contains(bodyLC, "isn't available") ||
+		strings.Contains(bodyLC, "not yet available")
+
+	ready := onPomelli && !isAboutPage && !needsLogin && !geoBlocked
+	return StatusResult{
+		URL:        pageURL,
+		Title:      title,
+		OnPomelli:  onPomelli,
+		NeedsLogin: needsLogin,
+		GeoBlocked: geoBlocked,
+		Ready:      ready,
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (c *Client) shotPage(p *rod.Page, tag string) (string, error) {
+	if tag == "" {
+		tag = "shot"
+	}
+	if err := os.MkdirAll(c.cfg.DebugDir, 0o755); err != nil {
+		return "", fmt.Errorf("create debug dir: %w", err)
+	}
+	data, err := p.Screenshot(false, &proto.PageCaptureScreenshot{
+		Format: proto.PageCaptureScreenshotFormatPng,
+	})
+	if err != nil {
+		return "", fmt.Errorf("capture screenshot: %w", err)
+	}
+	outPath := filepath.Join(c.cfg.DebugDir, fmt.Sprintf("%s-%d.png", tag, time.Now().UnixMilli()))
+	if err := os.WriteFile(outPath, data, 0o644); err != nil {
+		return "", fmt.Errorf("write screenshot: %w", err)
+	}
+	return outPath, nil
+}
+
+func pageURLAndTitle(p *rod.Page) (string, string, error) {
+	info, err := p.Info()
+	if err != nil {
+		return "", "", err
+	}
+	return info.URL, info.Title, nil
+}
+
+func pageBodyText(p *rod.Page) (string, error) {
+	v, err := p.Eval(`() => (document.body && document.body.innerText) || ''`)
+	if err != nil {
+		return "", err
+	}
+	return v.Value.Str(), nil
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}
+
+// Shot captures a screenshot of the current Pomelli tab.
+func (c *Client) Shot(ctx context.Context, tag string) (ShotResult, error) {
+	var res ShotResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		path, err := c.shotPage(p, tag)
+		if err != nil {
+			return err
+		}
+		res.Screenshot = path
+		return nil
+	})
+	return res, err
+}
+
+// Status reports whether the Pomelli session is logged in, geo-available, and ready.
+func (c *Client) Status(ctx context.Context) (StatusResult, error) {
+	var res StatusResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		if err := sleepCtx(ctx, 1200*time.Millisecond); err != nil {
+			return err
+		}
+		return c.statusOnPage(p, &res)
+	})
+	return res, err
+}
+
+func (c *Client) statusOnPage(p *rod.Page, res *StatusResult) error {
+	pageURL, title, err := pageURLAndTitle(p)
+	if err != nil {
+		return err
+	}
+	body, err := pageBodyText(p)
+	if err != nil {
+		return err
+	}
+	*res = EvaluateStatus(pageURL, title, body)
+	shotPath, err := c.shotPage(p, "status")
+	if err != nil {
+		return err
+	}
+	res.Screenshot = shotPath
+	return nil
+}
+
+// Snapshot dumps visible interactive UI elements, clickable cards, headings, and a screenshot.
+func (c *Client) Snapshot(ctx context.Context) (SnapshotResult, error) {
+	var res SnapshotResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		v, err := p.Eval(snapshotJS)
+		if err != nil {
+			return fmt.Errorf("evaluate snapshot: %w", err)
+		}
+		raw, err := json.Marshal(v.Value.Val())
+		if err != nil {
+			return fmt.Errorf("marshal snapshot: %w", err)
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return fmt.Errorf("unmarshal snapshot: %w", err)
+		}
+		shotPath, err := c.shotPage(p, "snap")
+		if err != nil {
+			return err
+		}
+		res.Screenshot = shotPath
+		return nil
+	})
+	return res, err
+}
+
+// Goto navigates the Pomelli tab to rawURL after validating it against the Pomelli allowlist.
+func (c *Client) Goto(ctx context.Context, rawURL string) (GotoResult, error) {
+	safeURL, err := ValidatePomelliURL(rawURL, c.cfg.AllowAnyURL)
+	if err != nil {
+		return GotoResult{}, err
+	}
+	var res GotoResult
+	err = c.withPage(ctx, func(p *rod.Page) error {
+		if err := p.Navigate(safeURL); err != nil {
+			return fmt.Errorf("navigate to %s: %w", safeURL, err)
+		}
+		_ = p.WaitLoad()
+		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+			return err
+		}
+		u, _, err := pageURLAndTitle(p)
+		if err != nil {
+			return err
+		}
+		shotPath, err := c.shotPage(p, "goto")
+		if err != nil {
+			return err
+		}
+		res = GotoResult{URL: u, Screenshot: shotPath}
+		return nil
+	})
+	return res, err
+}
+
+func clickTextOnPage(ctx context.Context, p *rod.Page, text string) (ClickResult, error) {
+	if strings.TrimSpace(text) == "" {
+		return ClickResult{}, errors.New("click text must not be empty")
+	}
+	v, err := p.Eval(clickTextJS, text)
+	if err != nil {
+		return ClickResult{}, fmt.Errorf("click %q: %w", text, err)
+	}
+	var outcome struct {
+		Clicked bool   `json:"clicked"`
+		Matches int    `json:"matches"`
+		Via     string `json:"via"`
+	}
+	raw, err := json.Marshal(v.Value.Val())
+	if err != nil {
+		return ClickResult{}, err
+	}
+	if err := json.Unmarshal(raw, &outcome); err != nil {
+		return ClickResult{}, err
+	}
+	if !outcome.Clicked {
+		return ClickResult{}, fmt.Errorf("no visible element matching %q", text)
+	}
+	if err := sleepCtx(ctx, 800*time.Millisecond); err != nil {
+		return ClickResult{}, err
+	}
+	return ClickResult{
+		Clicked: text,
+		Matches: outcome.Matches,
+		Via:     outcome.Via,
+	}, nil
+}
+
+// ClickText clicks the visible element whose text or aria-label matches text.
+func (c *Client) ClickText(ctx context.Context, text string) (ClickResult, error) {
+	var res ClickResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		r, err := clickTextOnPage(ctx, p, text)
+		if err != nil {
+			return err
+		}
+		shotPath, err := c.shotPage(p, "click")
+		if err != nil {
+			return err
+		}
+		r.Screenshot = shotPath
+		res = r
+		return nil
+	})
+	return res, err
+}
+
+// UploadVia validates filePath, intercepts Chrome's file chooser at the CDP protocol level,
+// clicks clickTarget, and attaches the file without opening a native OS dialog.
+func (c *Client) UploadVia(ctx context.Context, clickTarget, filePath string) (UploadResult, error) {
+	if strings.TrimSpace(clickTarget) == "" {
+		return UploadResult{}, errors.New("click_target must not be empty")
+	}
+	expanded := filePath
+	if strings.HasPrefix(expanded, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			expanded = filepath.Join(home, expanded[2:])
+		}
+	}
+	absPath, err := filepath.Abs(expanded)
+	if err != nil {
+		return UploadResult{}, fmt.Errorf("resolve file path %q: %w", filePath, err)
+	}
+	info, err := os.Stat(absPath)
+	if err != nil || info.IsDir() {
+		return UploadResult{}, fmt.Errorf("upload file not found: %s", absPath)
+	}
+
+	var res UploadResult
+	err = c.withPage(ctx, func(p *rod.Page) error {
+		if err := (proto.PageSetInterceptFileChooserDialog{Enabled: true}).Call(p); err != nil {
+			return fmt.Errorf("enable file chooser interception: %w", err)
+		}
+
+		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		var evt proto.PageFileChooserOpened
+		wait := p.Context(waitCtx).WaitEvent(&evt)
+
+		if _, err := clickTextOnPage(ctx, p, clickTarget); err != nil {
+			return err
+		}
+
+		done := make(chan struct{})
+		go func() {
+			wait()
+			close(done)
+		}()
+
+		select {
+		case <-done:
+		case <-waitCtx.Done():
+			return fmt.Errorf("timed out waiting for file chooser after clicking %q", clickTarget)
+		}
+
+		if evt.BackendNodeID == 0 {
+			return fmt.Errorf("file chooser opened without a backendNodeId after clicking %q", clickTarget)
+		}
+		if err := (proto.DOMSetFileInputFiles{
+			Files:         []string{absPath},
+			BackendNodeID: evt.BackendNodeID,
+		}).Call(p); err != nil {
+			return fmt.Errorf("set file input files: %w", err)
+		}
+		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+			return err
+		}
+		shotPath, err := c.shotPage(p, "upload")
+		if err != nil {
+			return err
+		}
+		res = UploadResult{
+			Uploaded:   absPath,
+			Via:        clickTarget,
+			Screenshot: shotPath,
+		}
+		return nil
+	})
+	return res, err
+}
+
+func fillFirstInputOnPage(ctx context.Context, p *rod.Page, value, selector string) (FillResult, error) {
+	v, err := p.Eval(setInputValueJS, selector, value)
+	if err != nil {
+		return FillResult{}, fmt.Errorf("fill input: %w", err)
+	}
+	var setRes struct {
+		OK   bool   `json:"ok"`
+		Mode string `json:"mode"`
+	}
+	raw, _ := json.Marshal(v.Value.Val())
+	_ = json.Unmarshal(raw, &setRes)
+	if setRes.OK {
+		return FillResult{Filled: truncate(value, 60), Mode: setRes.Mode}, nil
+	}
+
+	// Fallback for contenteditable / custom editors: focus -> select all (OS-aware) -> backspace -> insert text.
+	fv, err := p.Eval(focusInputJS, selector)
+	if err != nil {
+		return FillResult{}, fmt.Errorf("focus input: %w", err)
+	}
+	var focusRes struct {
+		Found bool `json:"found"`
+	}
+	fraw, _ := json.Marshal(fv.Value.Val())
+	_ = json.Unmarshal(fraw, &focusRes)
+	if !focusRes.Found {
+		return FillResult{}, fmt.Errorf("no visible editable input found (selector=%q)", selector)
+	}
+
+	mod := input.ControlLeft
+	if runtime.GOOS == "darwin" {
+		mod = input.MetaLeft
+	}
+	if err := p.KeyActions().Press(mod).Type(input.KeyA).Release(mod).Type(input.Backspace).Do(); err != nil {
+		return FillResult{}, fmt.Errorf("clear editor before typing: %w", err)
+	}
+	if err := p.InsertText(value); err != nil {
+		return FillResult{}, fmt.Errorf("insert text: %w", err)
+	}
+	return FillResult{Filled: truncate(value, 60), Mode: "keyboard"}, nil
+}
+
+// FillFirstInput fills the first visible input/textarea/contenteditable (or matching selector).
+func (c *Client) FillFirstInput(ctx context.Context, value, selector string) (FillResult, error) {
+	var res FillResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		r, err := fillFirstInputOnPage(ctx, p, value, selector)
+		if err != nil {
+			return err
+		}
+		res = r
+		return nil
+	})
+	return res, err
+}
+
+// TypeText inserts literal text into the currently focused element.
+func (c *Client) TypeText(ctx context.Context, text string) (TypeResult, error) {
+	var res TypeResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		if err := p.InsertText(text); err != nil {
+			return err
+		}
+		res = TypeResult{Typed: truncate(text, 60)}
+		return nil
+	})
+	return res, err
+}
+
+// ParseKeyChord parses key strings like "Enter", "Escape", "Meta+a", "Control+Shift+z".
+func ParseKeyChord(spec string) (mods []input.Key, key input.Key, err error) {
+	parts := strings.Split(strings.TrimSpace(spec), "+")
+	if len(parts) == 0 || parts[0] == "" {
+		return nil, 0, errors.New("key must not be empty")
+	}
+	for i, part := range parts {
+		tok := strings.TrimSpace(part)
+		isLast := i == len(parts)-1
+		if !isLast {
+			switch strings.ToLower(tok) {
+			case "control", "ctrl":
+				mods = append(mods, input.ControlLeft)
+			case "meta", "cmd", "command", "super":
+				mods = append(mods, input.MetaLeft)
+			case "alt", "option":
+				mods = append(mods, input.AltLeft)
+			case "shift":
+				mods = append(mods, input.ShiftLeft)
+			default:
+				return nil, 0, fmt.Errorf("unknown modifier %q in %q", tok, spec)
+			}
+			continue
+		}
+		k, ok := namedKey(tok)
+		if !ok {
+			return nil, 0, fmt.Errorf("unknown key %q in %q", tok, spec)
+		}
+		key = k
+	}
+	return mods, key, nil
+}
+
+func namedKey(tok string) (input.Key, bool) {
+	switch strings.ToLower(tok) {
+	case "enter", "return":
+		return input.Enter, true
+	case "escape", "esc":
+		return input.Escape, true
+	case "tab":
+		return input.Tab, true
+	case "backspace":
+		return input.Backspace, true
+	case "delete":
+		return input.Delete, true
+	case "space", " ":
+		return input.Space, true
+	case "arrowup", "up":
+		return input.ArrowUp, true
+	case "arrowdown", "down":
+		return input.ArrowDown, true
+	case "arrowleft", "left":
+		return input.ArrowLeft, true
+	case "arrowright", "right":
+		return input.ArrowRight, true
+	case "home":
+		return input.Home, true
+	case "end":
+		return input.End, true
+	case "pageup":
+		return input.PageUp, true
+	case "pagedown":
+		return input.PageDown, true
+	}
+	runes := []rune(tok)
+	if len(runes) == 1 {
+		r := runes[0]
+		if r >= 'A' && r <= 'Z' {
+			r = r - 'A' + 'a'
+		}
+		return input.Key(r), true
+	}
+	return 0, false
+}
+
+// PressKey presses a key or key chord (e.g. "Enter", "Escape", "Meta+a") on the page.
+func (c *Client) PressKey(ctx context.Context, keySpec string) (PressResult, error) {
+	mods, key, err := ParseKeyChord(keySpec)
+	if err != nil {
+		return PressResult{}, err
+	}
+	var res PressResult
+	err = c.withPage(ctx, func(p *rod.Page) error {
+		ka := p.KeyActions()
+		for _, m := range mods {
+			ka = ka.Press(m)
+		}
+		ka = ka.Type(key)
+		for i := len(mods) - 1; i >= 0; i-- {
+			ka = ka.Release(mods[i])
+		}
+		if err := ka.Do(); err != nil {
+			return err
+		}
+		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
+			return err
+		}
+		res = PressResult{Pressed: keySpec}
+		return nil
+	})
+	return res, err
+}
+
+func waitIdleOnPage(ctx context.Context, p *rod.Page, quietDur, timeout time.Duration, phrases []string) (bool, error) {
+	if quietDur <= 0 {
+		quietDur = 3 * time.Second
+	}
+	if timeout <= 0 {
+		timeout = 300 * time.Second
+	}
+	if len(phrases) == 0 {
+		phrases = DefaultBusyPhrases
+	}
+	lowered := make([]string, len(phrases))
+	for i, ph := range phrases {
+		lowered[i] = strings.ToLower(ph)
+	}
+
+	deadline := time.Now().Add(timeout)
+	var quietSince time.Time
+	for time.Now().Before(deadline) {
+		v, err := p.Eval(busyCheckJS, lowered)
+		if err != nil {
+			return false, err
+		}
+		busy := v.Value.Bool()
+		if !busy {
+			if quietSince.IsZero() {
+				quietSince = time.Now()
+			} else if time.Since(quietSince) >= quietDur {
+				return true, nil
+			}
+		} else {
+			quietSince = time.Time{}
+		}
+		if err := sleepCtx(ctx, 1*time.Second); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// WaitIdle waits until UI progress indicators and busy status banners settle.
+func (c *Client) WaitIdle(ctx context.Context, timeout time.Duration) (WaitResult, error) {
+	var res WaitResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		idle, err := waitIdleOnPage(ctx, p, 3*time.Second, timeout, nil)
+		if err != nil {
+			return err
+		}
+		shotPath, err := c.shotPage(p, "wait")
+		if err != nil {
+			return err
+		}
+		res = WaitResult{Idle: idle, Screenshot: shotPath}
+		return nil
+	})
+	return res, err
+}
+
+// ReadPage returns the visible text of the current page (up to 12,000 chars).
+func (c *Client) ReadPage(ctx context.Context) (ReadPageResult, error) {
+	var res ReadPageResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		u, _, err := pageURLAndTitle(p)
+		if err != nil {
+			return err
+		}
+		body, err := pageBodyText(p)
+		if err != nil {
+			return err
+		}
+		res = ReadPageResult{URL: u, Body: truncate(body, 12000)}
+		return nil
+	})
+	return res, err
+}
+
+// ExtractDNA runs the Business DNA flow for businessURL.
+func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult, error) {
+	if strings.TrimSpace(businessURL) == "" {
+		return DNAResult{}, errors.New("business_url must not be empty")
+	}
+	var res DNAResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		if err := p.Navigate(AppURL); err != nil {
+			return err
+		}
+		_ = p.WaitLoad()
+		if err := sleepCtx(ctx, 2500*time.Millisecond); err != nil {
+			return err
+		}
+		if _, err := fillFirstInputOnPage(ctx, p, businessURL, ""); err != nil {
+			return err
+		}
+		if err := p.KeyActions().Type(input.Enter).Do(); err != nil {
+			return err
+		}
+		ok, err := waitIdleOnPage(ctx, p, 3*time.Second, 420*time.Second, nil)
+		if err != nil {
+			return err
+		}
+		u, _, err := pageURLAndTitle(p)
+		if err != nil {
+			return err
+		}
+		body, err := pageBodyText(p)
+		if err != nil {
+			return err
+		}
+		shotPath, err := c.shotPage(p, "dna")
+		if err != nil {
+			return err
+		}
+		res = DNAResult{
+			Done:       ok,
+			URL:        u,
+			Body:       truncate(body, 6000),
+			Screenshot: shotPath,
+		}
+		return nil
+	})
+	return res, err
+}
+
+func waitForBodySubstring(ctx context.Context, p *rod.Page, substr string, timeout time.Duration) bool {
+	needle := strings.ToLower(substr)
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if body, err := pageBodyText(p); err == nil && strings.Contains(strings.ToLower(body), needle) {
+			return true
+		}
+		if sleepCtx(ctx, 1*time.Second) != nil {
+			return false
+		}
+	}
+	return false
+}
+
+func waitForURLSubstring(ctx context.Context, p *rod.Page, substr string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if u, _, err := pageURLAndTitle(p); err == nil && strings.Contains(u, substr) {
+			return true
+		}
+		if sleepCtx(ctx, 1*time.Second) != nil {
+			return false
+		}
+	}
+	return false
+}
+
+// CreateCampaign runs the full campaign creation flow: readiness check -> fill brief ->
+// Generate Brief -> wait -> Confirm -> wait for /campaigns/ -> detect failures.
+func (c *Client) CreateCampaign(ctx context.Context, brief string) (CampaignResult, error) {
+	if strings.TrimSpace(brief) == "" {
+		return CampaignResult{}, errors.New("brief must not be empty")
+	}
+	var res CampaignResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		if err := p.Navigate(AppURL); err != nil {
+			return err
+		}
+		_ = p.WaitLoad()
+		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+			return err
+		}
+
+		var st StatusResult
+		if err := c.statusOnPage(p, &st); err != nil {
+			return err
+		}
+		if !st.Ready {
+			res = CampaignResult{
+				OK:     false,
+				Error:  "Pomelli session is not ready (sign in or check geo availability first).",
+				URL:    st.URL,
+				Status: &st,
+			}
+			return nil
+		}
+
+		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+			return err
+		}
+		if _, err := fillFirstInputOnPage(ctx, p, brief, ""); err != nil {
+			return err
+		}
+		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
+			return err
+		}
+		if _, err := clickTextOnPage(ctx, p, "Generate Brief"); err != nil {
+			return err
+		}
+
+		briefReady := waitForBodySubstring(ctx, p, "Campaign Brief", 180*time.Second)
+		idleBrief, err := waitIdleOnPage(ctx, p, 3*time.Second, 180*time.Second, nil)
+		if err != nil {
+			return err
+		}
+		if !briefReady {
+			u, _, _ := pageURLAndTitle(p)
+			body, _ := pageBodyText(p)
+			shotPath, _ := c.shotPage(p, "campaign-brief-timeout")
+			res = CampaignResult{
+				OK:         false,
+				Error:      "Timed out waiting for 'Campaign Brief' screen.",
+				Idle:       idleBrief,
+				URL:        u,
+				Body:       truncate(body, 2200),
+				Screenshot: shotPath,
+			}
+			return nil
+		}
+
+		if err := sleepCtx(ctx, 1*time.Second); err != nil {
+			return err
+		}
+		if _, err := clickTextOnPage(ctx, p, "Confirm"); err != nil {
+			return err
+		}
+
+		campaignReached := waitForURLSubstring(ctx, p, "/campaigns/", 240*time.Second)
+		idleCampaign, err := waitIdleOnPage(ctx, p, 3*time.Second, 180*time.Second, nil)
+		if err != nil {
+			return err
+		}
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return err
+		}
+		u, _, err := pageURLAndTitle(p)
+		if err != nil {
+			return err
+		}
+		body, err := pageBodyText(p)
+		if err != nil {
+			return err
+		}
+		bodyLC := strings.ToLower(body)
+		failedDetected := strings.Contains(bodyLC, "failed") || strings.Contains(bodyLC, "high demand")
+		shotPath, err := c.shotPage(p, "campaign")
+		if err != nil {
+			return err
+		}
+		res = CampaignResult{
+			OK:              campaignReached && !failedDetected,
+			CampaignReached: campaignReached,
+			Idle:            idleCampaign,
+			FailedDetected:  failedDetected,
+			URL:             u,
+			Body:            truncate(body, 2200),
+			Screenshot:      shotPath,
+		}
+		return nil
+	})
+	return res, err
+}
+
+// EvalJS evaluates an arbitrary JS expression on the Pomelli page.
+func (c *Client) EvalJS(ctx context.Context, expr string) (JSResult, error) {
+	if strings.TrimSpace(expr) == "" {
+		return JSResult{}, errors.New("expr must not be empty")
+	}
+	trimmed := strings.TrimSpace(expr)
+	// Wrap bare expressions in an arrow function if not already a function.
+	jsFunc := trimmed
+	if !strings.HasPrefix(trimmed, "(") && !strings.HasPrefix(trimmed, "function") && !strings.HasPrefix(trimmed, "async") {
+		jsFunc = "() => (" + trimmed + ")"
+	}
+	var res JSResult
+	err := c.withPage(ctx, func(p *rod.Page) error {
+		v, err := p.Eval(jsFunc)
+		if err != nil {
+			return err
+		}
+		res = JSResult{Result: v.Value.Val()}
+		return nil
+	})
+	return res, err
+}
