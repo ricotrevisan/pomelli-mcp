@@ -2,6 +2,7 @@
 downloads/
 out/
 bin/
+dist/
 /pomelli-mcp
 *.png
 *.jpg

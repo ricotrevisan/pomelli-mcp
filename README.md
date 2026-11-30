@@ -19,7 +19,20 @@ your MCP client ──► pomelli-mcp (Go binary) ──► CDP ws://localhost:9
 
 ## Setup
 
-### 1. Build
+### 1. Install prebuilt binary (recommended — zero dependencies)
+
+Download the latest release binary (`darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`) and wire your harness automatically:
+
+```bash
+# OpenClaw node (installs binary, wires ~/.openclaw/openclaw.json, writes isolated CDP service):
+curl -fsSL https://raw.githubusercontent.com/ricotrevisan/pomelli-mcp/rewrite/go/scripts/install-node.sh \
+  | bash -s -- --wire openclaw --install-cdp-service
+
+# Other supported harnesses: --wire hermes | pi | claude | antigravity | none
+# Preview without mutating anything: add --dry-run
+```
+
+Or build from source (requires Go 1.24+):
 
 ```bash
 go build -o bin/pomelli-mcp ./cmd/pomelli-mcp
