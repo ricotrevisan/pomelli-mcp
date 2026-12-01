@@ -84,6 +84,11 @@ func TestIsPomelliURL(t *testing.T) {
 		"https://labs.google.com/u/1/pomelli/%2e%2e/other",
 		"https://labs.google.com/u/1/pomelli/..%2fother",
 		"https://labs.google.com/u/1/pomelli/..\\other",
+		"https://labs.google.com/pomelli/campaigns?authuser=1",
+		"https://labs.google.com/u/0/pomelli/?authuser=1",
+		"https://labs.google.com/u/1/pomelli/?authuser=0",
+		"https://labs.google.com/u/1/pomelli/?authuser=abc",
+		"https://labs.google.com/u/1/pomelli/?authuser=01",
 		"https://mail.google.com/mail/u/0/",
 		"file:///etc/passwd",
 		"javascript:alert(1)",
@@ -119,6 +124,16 @@ func TestParseAndRewriteSubpathEndingInPomelli(t *testing.T) {
 	slashParsed, ok := ParsePomelliURL("https://labs.google.com/u/0/pomelli/")
 	if !ok || slashParsed.SubPath != "/" || !slashParsed.ExplicitAccount || slashParsed.Account != 0 {
 		t.Fatalf("unexpected slash parse: %+v (ok=%v)", slashParsed, ok)
+	}
+
+	// Matching authuser is allowed and stripped upon account rewrite.
+	authParsed, ok := ParsePomelliURL("https://labs.google.com/u/1/pomelli/campaigns?authuser=1&hl=en")
+	if !ok || authParsed.Account != 1 {
+		t.Fatalf("expected matching authuser=1 to parse, got %+v (ok=%v)", authParsed, ok)
+	}
+	stripped, err := RewritePomelliURLForAccount("https://labs.google.com/u/1/pomelli/campaigns?authuser=1&hl=en", 2)
+	if err != nil || stripped != "https://labs.google.com/u/2/pomelli/campaigns?hl=en" {
+		t.Fatalf("expected authuser stripped on rewrite, got (%q, %v)", stripped, err)
 	}
 }
 
@@ -380,12 +395,12 @@ func TestEvaluateStatus(t *testing.T) {
 		t.Errorf("expected profile page with onboarding-like brand copy to remain ProfileStateExists: %+v", sFakeOnboardingCopy)
 	}
 
-	// Loading / indeterminate page MUST NOT falsely claim profile exists.
+	// Loading / indeterminate page MUST NOT falsely claim profile exists, even if a stale shell nav is visible.
 	sLoading := EvaluateStatusWithSignals(
 		"https://labs.google.com/u/1/pomelli/",
 		"Pomelli by Google Labs",
 		"Loading your Business Profile...",
-		PageSignals{IsBusy: true},
+		PageSignals{HasWorkspaceUI: true, IsBusy: true},
 	)
 	if sLoading.HasBusinessProfile || sLoading.InOnboarding || sLoading.ProfileState != ProfileStateUnknown {
 		t.Errorf("expected loading page to report ProfileStateUnknown: %+v", sLoading)

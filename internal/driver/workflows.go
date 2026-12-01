@@ -240,6 +240,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 				}
 				res.AspectRatio = aspectLabel
 			}
+			if err := assertPageAccount(p, account); err != nil {
+				return err
+			}
 			if _, err := clickTextOnPage(ctx, p, "Generate"); err != nil {
 				return err
 			}
@@ -327,6 +330,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 				res.AspectRatio = aspectLabel
 			}
 			_, _ = waitIdleOnPage(ctx, p, 2*time.Second, 90*time.Second, nil)
+			if err := assertPageAccount(p, account); err != nil {
+				return err
+			}
 			_, _ = clickTextOnPage(ctx, p, "Generate Photoshoot")
 		}
 
@@ -447,6 +453,9 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 				if v != nil && v.Value.Bool() {
 					_ = sleepCtx(ctx, 500*time.Millisecond)
 				}
+			}
+			if err := assertPageAccount(p, account); err != nil {
+				return err
 			}
 			if _, err := clickTextOnPage(ctx, p, "Confirm"); err != nil {
 				return fmt.Errorf("confirm Brand Book Step 1: %w", err)

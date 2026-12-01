@@ -232,21 +232,58 @@ const pageSignalsJS = `() => {
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
   };
+  // Pomelli's workspace sidebar uses Material icon ligatures (language-independent)
+  // alongside section labels. Checking for these avoids false positives on generic header navs.
+  const workspaceMarkers = [
+    'smart_campaign',
+    'camera_filter_auto',
+    'book_5',
+    'genetics',
+    'campaigns',
+    'photoshoot',
+    'brand book',
+  ];
   const hasWorkspaceNav = Array.from(document.querySelectorAll('nav, [role="navigation"], mat-sidenav, mat-nav-list'))
-    .some(el => isVis(el) && ((el.innerText || '').trim().length > 20));
-  const hasCampaignTextarea = Array.from(document.querySelectorAll('textarea'))
-    .some(el => isVis(el));
-  const hasOnboardingInput = Array.from(document.querySelectorAll('input'))
     .some(el => {
-      if (!isVis(el) || el.disabled) return false;
-      const t = (el.type || 'text').toLowerCase();
-      if (!['text', 'url', 'search', ''].includes(t)) return false;
-      const ph = (el.getAttribute('placeholder') || '').toLowerCase();
-      const aria = (el.getAttribute('aria-label') || '').toLowerCase();
-      return t === 'url' || ph.includes('www.') || ph.includes('http') || ph.includes('website') || aria.includes('website') || aria.includes('url');
+      if (!isVis(el)) return false;
+      const t = (el.innerText || '').toLowerCase();
+      let hits = 0;
+      for (const m of workspaceMarkers) {
+        if (t.includes(m)) hits++;
+      }
+      return hits >= 2;
     });
+  // Exclude textareas inside feedback/dialog overlays.
+  const hasCampaignTextarea = Array.from(document.querySelectorAll('textarea'))
+    .some(el => isVis(el) && !el.closest('[role="dialog"], .cdk-overlay-pane'));
+
+  // Clear previous onboarding-input tags, then tag the exact website input we detect
+  // so ExtractDNA fills the identical element.
+  for (const prev of document.querySelectorAll('[data-pomelli-onboarding-input]')) {
+    prev.removeAttribute('data-pomelli-onboarding-input');
+  }
+  let hasOnboardingInput = false;
+  for (const el of document.querySelectorAll('input')) {
+    if (!isVis(el) || el.disabled) continue;
+    const t = (el.type || 'text').toLowerCase();
+    if (!['text', 'url', 'search', ''].includes(t)) continue;
+    const ph = (el.getAttribute('placeholder') || '').toLowerCase();
+    const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+    const isWebsiteInput = t === 'url' ||
+      ph.includes('www.') ||
+      ph.includes('http') ||
+      ph.includes('website') ||
+      ph.includes('example') ||
+      aria.includes('website') ||
+      aria.includes('url');
+    if (isWebsiteInput) {
+      el.setAttribute('data-pomelli-onboarding-input', '1');
+      hasOnboardingInput = true;
+      break;
+    }
+  }
   return {
-    has_workspace_ui: hasWorkspaceNav || hasCampaignTextarea,
+    has_workspace_ui: hasWorkspaceNav || (hasCampaignTextarea && !hasOnboardingInput),
     has_onboarding_input: hasOnboardingInput,
   };
 }`

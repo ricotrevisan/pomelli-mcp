@@ -176,6 +176,18 @@ func isCachedURLAllowedForAccount(rawURL string, account int, allowAny bool) boo
 	return false
 }
 
+const healthCheckTimeout = 3 * time.Second
+
+func evalPageHref(ctx context.Context, pg *rod.Page) (string, error) {
+	healthCtx, cancel := context.WithTimeout(ctx, healthCheckTimeout)
+	defer cancel()
+	v, err := pg.Context(healthCtx).Eval(`() => location.href`)
+	if err != nil {
+		return "", err
+	}
+	return v.Value.Str(), nil
+}
+
 func (c *Client) pageHealthyForAccountLocked(ctx context.Context, account int) (*rod.Page, bool) {
 	if c.browser == nil {
 		return nil, false
@@ -184,14 +196,13 @@ func (c *Client) pageHealthyForAccountLocked(ctx context.Context, account int) (
 	if !ok || pg == nil {
 		return nil, false
 	}
-	// Run a lightweight session-level eval bounded by ctx so detached sessions and
-	// canceled contexts are caught immediately (unlike Target.getTargetInfo alone).
-	v, err := pg.Context(ctx).Eval(`() => location.href`)
+	// Run a short-timeout session-level eval bounded by ctx so detached sessions,
+	// canceled contexts, and blocking JS dialogs cannot stall or poison later calls.
+	href, err := evalPageHref(ctx, pg)
 	if err != nil {
 		delete(c.pages, account)
 		return nil, false
 	}
-	href := v.Value.Str()
 	if !isCachedURLAllowedForAccount(href, account, c.cfg.AllowAnyURL) {
 		delete(c.pages, account)
 		return nil, false
@@ -218,67 +229,85 @@ func (c *Client) ensurePageLocked(ctx context.Context, account int) (*rod.Page, 
 		return nil, err
 	}
 	if pg, ok := c.pageHealthyForAccountLocked(ctx, account); ok {
-		_, _ = pg.Context(ctx).Activate()
+		setupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, _ = pg.Context(setupCtx).Activate()
+		cancel()
 		return pg, nil
 	}
 
-	b, err := c.ensureBrowserLocked(ctx)
+	attachTarget := func() (*rod.Page, bool, error) {
+		b, err := c.ensureBrowserLocked(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+
+		// Discover tabs via CDP Target.getTargets metadata BEFORE attaching so we never
+		// attach a CDP session to (or mutate emulation on) another account's tab.
+		targets, err := listPageTargets(ctx, b)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, false, ctx.Err()
+			}
+			return nil, true, fmt.Errorf("list Chrome targets: %w", err)
+		}
+
+		urls := make([]string, len(targets))
+		for i, t := range targets {
+			urls[i] = t.URL
+		}
+
+		if idx := SelectTabForAccount(urls, account); idx >= 0 {
+			pg, err := b.PageFromTarget(targets[idx].TargetID)
+			if err != nil {
+				return nil, ctx.Err() == nil, fmt.Errorf("attach to Pomelli tab for account %d: %w", account, err)
+			}
+			// Revalidate live URL & session attachment immediately after attach (before
+			// Activate or caching) to catch both detached Rod target handles and races where
+			// the tab switched accounts between Target.getTargets and attach.
+			href, err := evalPageHref(ctx, pg)
+			if err != nil {
+				return nil, ctx.Err() == nil, fmt.Errorf("verify attached tab session for account %d: %w", account, err)
+			}
+			if parsed, ok := ParsePomelliURL(href); ok && parsed.Account != account {
+				return nil, false, fmt.Errorf("requested account %d but attached tab moved to account %d (%s)", account, parsed.Account, href)
+			}
+			if !isCachedURLAllowedForAccount(href, account, c.cfg.AllowAnyURL) && !IsPomelliAboutURL(href) {
+				return nil, false, fmt.Errorf("requested account %d but attached tab moved to unexpected URL %q", account, href)
+			}
+			return pg, false, nil
+		}
+
+		pg, err := b.Page(proto.TargetCreateTarget{URL: PomelliURL(account, "")})
+		if err != nil {
+			return nil, ctx.Err() == nil, fmt.Errorf("open Pomelli tab for account %d: %w", account, err)
+		}
+		_ = pg.Context(ctx).WaitLoad()
+		waitForHydration(ctx, pg.Context(ctx), 5*time.Second)
+
+		// Verify Google did not redirect the newly opened tab onto a different Pomelli account.
+		if err := assertPageAccount(pg.Context(ctx), account); err != nil {
+			_ = pg.Close()
+			return nil, false, err
+		}
+		return pg, false, nil
+	}
+
+	target, retryable, err := attachTarget()
+	if err != nil && retryable && ctx.Err() == nil {
+		// Reconnect browser once to clear stale CDP connections or Rod's detached target cache.
+		c.resetLocked()
+		target, _, err = attachTarget()
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	// Discover tabs via CDP Target.getTargets metadata BEFORE attaching so we never
-	// attach a CDP session to (or mutate emulation on) another account's tab.
-	targets, err := listPageTargets(ctx, b)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		// CDP connection may have gone stale; reconnect once.
-		c.resetLocked()
-		b, err = c.ensureBrowserLocked(ctx)
-		if err != nil {
-			return nil, err
-		}
-		targets, err = listPageTargets(ctx, b)
-		if err != nil {
-			c.resetLocked()
-			return nil, fmt.Errorf("list Chrome targets: %w", err)
-		}
-	}
-
-	urls := make([]string, len(targets))
-	for i, t := range targets {
-		urls[i] = t.URL
-	}
-
-	var target *rod.Page
-	if idx := SelectTabForAccount(urls, account); idx >= 0 {
-		pg, err := b.PageFromTarget(targets[idx].TargetID)
-		if err != nil {
-			return nil, fmt.Errorf("attach to Pomelli tab for account %d: %w", account, err)
-		}
-		target = pg
-	} else {
-		pg, err := b.Page(proto.TargetCreateTarget{URL: PomelliURL(account, "")})
-		if err != nil {
-			return nil, fmt.Errorf("open Pomelli tab for account %d: %w", account, err)
-		}
-		target = pg
-		_ = target.Context(ctx).WaitLoad()
-		waitForHydration(ctx, target.Context(ctx), 5*time.Second)
-
-		// Verify Google did not redirect the newly opened tab onto a different Pomelli account.
-		if err := assertPageAccount(target.Context(ctx), account); err != nil {
-			_ = target.Close()
-			return nil, err
-		}
-	}
-
-	_, _ = target.Context(ctx).Activate()
+	setupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = target.Context(setupCtx).Activate()
 	// Always intercept native OS file chooser dialogs at the CDP level so an
 	// accidental click on an upload button can never deadlock Chrome/CDP.
-	_ = proto.PageSetInterceptFileChooserDialog{Enabled: true}.Call(target.Context(ctx))
+	_ = proto.PageSetInterceptFileChooserDialog{Enabled: true}.Call(target.Context(setupCtx))
 
 	c.pages[account] = target
 	return target, nil

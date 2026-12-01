@@ -79,8 +79,32 @@ func hasUnsafePathComponents(u *url.URL) bool {
 	return false
 }
 
+var canonicalAccountRe = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+func validateAuthUserQuery(u *url.URL, pathAccount int) bool {
+	if u.RawQuery == "" {
+		return true
+	}
+	for k, vals := range u.Query() {
+		if !strings.EqualFold(k, "authuser") {
+			continue
+		}
+		for _, v := range vals {
+			if !canonicalAccountRe.MatchString(v) {
+				return false
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n != pathAccount {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ParsePomelliURL validates and parses a strict https://labs.google.com/pomelli* or
 // https://labs.google.com/u/<digits>/pomelli* URL.
+// Any authuser query parameter must be a canonical non-negative integer matching the path account.
 func ParsePomelliURL(rawURL string) (ParsedPomelliURL, bool) {
 	if rawURL == "" {
 		return ParsedPomelliURL{}, false
@@ -111,6 +135,10 @@ func ParsePomelliURL(rawURL string) (ParsedPomelliURL, bool) {
 		}
 		parsed.Account = acct
 		parsed.ExplicitAccount = true
+	}
+
+	if !validateAuthUserQuery(u, parsed.Account) {
+		return ParsedPomelliURL{}, false
 	}
 
 	if idx[4] != -1 {
@@ -192,6 +220,16 @@ func RewritePomelliURLForAccount(rawURL string, account int) (string, error) {
 	u.Host = base.Host
 	u.Path = base.Path + parsed.SubPath
 	u.RawPath = ""
+	// Strip any authuser parameter so the rewritten URL never carries conflicting account signals.
+	if u.RawQuery != "" {
+		q := u.Query()
+		for k := range q {
+			if strings.EqualFold(k, "authuser") {
+				q.Del(k)
+			}
+		}
+		u.RawQuery = q.Encode()
+	}
 	return u.String(), nil
 }
 

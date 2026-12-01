@@ -246,15 +246,16 @@ func EvaluateStatusWithSignals(pageURL, title, bodyText string, sig PageSignals)
 
 	profileState := ProfileStateUnknown
 	if ready {
+		workspaceRoute := isWorkspaceSubpath(pomelliInfo.SubPath)
 		switch {
 		case pomelliInfo.IsOnboarding:
 			profileState = ProfileStateOnboarding
-		case isWorkspaceSubpath(pomelliInfo.SubPath) || sig.HasWorkspaceUI:
-			profileState = ProfileStateExists
-		case sig.HasOnboardingInput:
-			profileState = ProfileStateOnboarding
-		case sig.IsBusy:
+		case sig.IsBusy && !workspaceRoute:
 			profileState = ProfileStateUnknown
+		case sig.HasOnboardingInput && !workspaceRoute && !sig.HasWorkspaceUI:
+			profileState = ProfileStateOnboarding
+		case workspaceRoute || sig.HasWorkspaceUI:
+			profileState = ProfileStateExists
 		case hasWorkspaceChromeCopy(bodyLC):
 			profileState = ProfileStateExists
 		default:
@@ -960,9 +961,11 @@ func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult,
 			return err
 		}
 
-		const onboardingInputSel = "input[type='url'], input[placeholder*='www.' i], input[placeholder*='http' i], input[placeholder*='website' i], input[type='text'], input:not([type])"
+		// Target the exact website input tagged by pageSignalsJS (or strict website-URL input
+		// fallback); never fall back to generic text inputs that could match unrelated fields.
+		const onboardingInputSel = "input[data-pomelli-onboarding-input='1'], input[type='url'], input[placeholder*='www.' i], input[placeholder*='http' i], input[placeholder*='website' i], input[placeholder*='example' i], input[aria-label*='website' i], input[aria-label*='url' i]"
 		if _, err := fillFirstInputOnPage(ctx, p, businessURL, onboardingInputSel); err != nil {
-			return err
+			return fmt.Errorf("onboarding website input not found (advance past the Welcome screen if shown): %w", err)
 		}
 		if _, err := clickTextOnPage(ctx, p, "Continue"); err != nil {
 			if err := p.KeyActions().Type(input.Enter).Do(); err != nil {
@@ -1061,6 +1064,15 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 			}
 			return nil
 		}
+		if st.InOnboarding {
+			res = CampaignResult{
+				OK:     false,
+				Error:  "Account is still in onboarding (no Business Profile yet); run extract_dna first.",
+				URL:    st.URL,
+				Status: &st,
+			}
+			return nil
+		}
 
 		if err := sleepCtx(ctx, 1000*time.Millisecond); err != nil {
 			return err
@@ -1106,11 +1118,17 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 		if err := sleepCtx(ctx, 1*time.Second); err != nil {
 			return err
 		}
+		if err := assertPageAccount(p, account); err != nil {
+			return err
+		}
 		if _, err := clickTextOnPage(ctx, p, "Confirm"); err != nil {
 			return err
 		}
 
 		campaignReached := waitForURLSubstring(ctx, p, "/campaigns/", 240*time.Second)
+		if err := assertPageAccount(p, account); err != nil {
+			return err
+		}
 		idleCampaign, err := waitIdleOnPage(ctx, p, 3*time.Second, 300*time.Second, nil)
 		if err != nil {
 			return err
