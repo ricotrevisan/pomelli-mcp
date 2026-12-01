@@ -204,6 +204,90 @@ const listImagesJS = `(minPx) => Array.from(document.images)
   .filter(i => i.naturalWidth >= minPx && i.naturalHeight >= minPx)
   .map(i => i.currentSrc || i.src)`
 
+const accountAvatarAriaJS = `() => {
+  const selectors = [
+    'a[href*="accounts.google.com/SignOutOptions"][aria-label]',
+    'a[role="button"][aria-label*="Google"]',
+    'button[aria-label*="Google"]',
+    'a[href*="accounts.google.com"][aria-label]'
+  ];
+  const labels = [];
+  const seen = new Set();
+  for (const sel of selectors) {
+    for (const el of document.querySelectorAll(sel)) {
+      const label = (el.getAttribute('aria-label') || '').trim();
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
+      }
+    }
+  }
+  return labels;
+}`
+
+const pageSignalsJS = `() => {
+  const isVis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  };
+  // Pomelli's workspace sidebar uses Material icon ligatures (language-independent)
+  // alongside section labels. Checking for these avoids false positives on generic header navs.
+  const workspaceMarkers = [
+    'smart_campaign',
+    'camera_filter_auto',
+    'book_5',
+    'genetics',
+    'campaigns',
+    'photoshoot',
+    'brand book',
+  ];
+  const hasWorkspaceNav = Array.from(document.querySelectorAll('nav, [role="navigation"], mat-sidenav, mat-nav-list'))
+    .some(el => {
+      if (!isVis(el)) return false;
+      const t = (el.innerText || '').toLowerCase();
+      let hits = 0;
+      for (const m of workspaceMarkers) {
+        if (t.includes(m)) hits++;
+      }
+      return hits >= 2;
+    });
+  // Exclude textareas inside feedback/dialog overlays.
+  const hasCampaignTextarea = Array.from(document.querySelectorAll('textarea'))
+    .some(el => isVis(el) && !el.closest('[role="dialog"], .cdk-overlay-pane'));
+
+  // Clear previous onboarding-input tags, then tag the exact website input we detect
+  // so ExtractDNA fills the identical element.
+  for (const prev of document.querySelectorAll('[data-pomelli-onboarding-input]')) {
+    prev.removeAttribute('data-pomelli-onboarding-input');
+  }
+  let hasOnboardingInput = false;
+  for (const el of document.querySelectorAll('input')) {
+    if (!isVis(el) || el.disabled) continue;
+    const t = (el.type || 'text').toLowerCase();
+    if (!['text', 'url', 'search', ''].includes(t)) continue;
+    const ph = (el.getAttribute('placeholder') || '').toLowerCase();
+    const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+    const isWebsiteInput = t === 'url' ||
+      ph.includes('www.') ||
+      ph.includes('http') ||
+      ph.includes('website') ||
+      ph.includes('example') ||
+      aria.includes('website') ||
+      aria.includes('url');
+    if (isWebsiteInput) {
+      el.setAttribute('data-pomelli-onboarding-input', '1');
+      hasOnboardingInput = true;
+      break;
+    }
+  }
+  return {
+    has_workspace_ui: hasWorkspaceNav || (hasCampaignTextarea && !hasOnboardingInput),
+    has_onboarding_input: hasOnboardingInput,
+  };
+}`
+
 const fetchInPageJS = `async (url) => {
   const resp = await fetch(url, { credentials: 'include' });
   if (!resp.ok) {

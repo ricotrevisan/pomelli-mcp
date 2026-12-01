@@ -189,16 +189,23 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 		timeout = 300 * time.Second
 	}
 
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return PhotoshootResult{}, err
+	}
 	var res PhotoshootResult
-	err = c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(PhotoshootURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "photoshoot")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
-		if err := c.statusOnPage(p, &st); err != nil {
+		if err := c.statusOnPage(p, account, &st); err != nil {
+			return err
+		}
+		if err := AssertStatusAccount(st, account); err != nil {
 			return err
 		}
 		if !st.Ready {
@@ -208,6 +215,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 				Error: "Pomelli session is not ready (sign in or check geo availability first).",
 			}
 			return nil
+		}
+		if err := assertPageAccount(p, account); err != nil {
+			return err
 		}
 
 		if prompt != "" {
@@ -229,6 +239,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 					return err
 				}
 				res.AspectRatio = aspectLabel
+			}
+			if err := assertPageAccount(p, account); err != nil {
+				return err
 			}
 			if _, err := clickTextOnPage(ctx, p, "Generate"); err != nil {
 				return err
@@ -317,6 +330,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 				res.AspectRatio = aspectLabel
 			}
 			_, _ = waitIdleOnPage(ctx, p, 2*time.Second, 90*time.Second, nil)
+			if err := assertPageAccount(p, account); err != nil {
+				return err
+			}
 			_, _ = clickTextOnPage(ctx, p, "Generate Photoshoot")
 		}
 
@@ -371,16 +387,23 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 	if timeout <= 0 {
 		timeout = 300 * time.Second
 	}
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return BrandBookResult{}, err
+	}
 	var res BrandBookResult
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(BrandBookURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "brand-book")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
-		if err := c.statusOnPage(p, &st); err != nil {
+		if err := c.statusOnPage(p, account, &st); err != nil {
+			return err
+		}
+		if err := AssertStatusAccount(st, account); err != nil {
 			return err
 		}
 		if !st.Ready {
@@ -394,6 +417,9 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 
 		// Wait for initial "Loading your Brand Book" banner to settle.
 		_, _ = waitIdleOnPage(ctx, p, 2*time.Second, 60*time.Second, nil)
+		if err := assertPageAccount(p, account); err != nil {
+			return err
+		}
 		body, err := pageBodyText(p)
 		if err != nil {
 			return err
@@ -427,6 +453,9 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 				if v != nil && v.Value.Bool() {
 					_ = sleepCtx(ctx, 500*time.Millisecond)
 				}
+			}
+			if err := assertPageAccount(p, account); err != nil {
+				return err
 			}
 			if _, err := clickTextOnPage(ctx, p, "Confirm"); err != nil {
 				return fmt.Errorf("confirm Brand Book Step 1: %w", err)

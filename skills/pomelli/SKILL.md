@@ -20,28 +20,39 @@ Use the **`pomelli` MCP server** (`pomelli_*` tools) whenever you need on-brand 
 
 Prefer `pomelli_*` MCP tools over manual browser automation for all Pomelli workflows.
 
+## Multi-Account Selection
+
+When Chrome is signed into multiple Google accounts, Pomelli hosts each account at `/pomelli` (account `0`) or `/u/N/pomelli` (account `N > 0`):
+
+- Server default: set `POMELLI_ACCOUNT=<N>` (defaults to `0`).
+- Per-call override: pass `account: N` to **any** `pomelli_*` tool (`pomelli_status`, `pomelli_goto`, `pomelli_create_campaign`, `pomelli_photoshoot`, `pomelli_brand_book`, `pomelli_extract_dna`, etc.).
+- Tab selection is account-aware — acting on `account: 1` never drives `account: 0`'s tab. Always check `account` and `account_email` returned by `pomelli_status` to confirm you are on the intended Google account (account indexes reflect Chrome's sign-in order).
+
 ## Standard Workflow
 
 1. **Check session readiness first:**
-   - Call `pomelli_status`.
+   - Call `pomelli_status` (passing `account: N` if targeting a non-default Google account).
+   - Verify `account`, `account_email`, `profile_state` (`exists`, `onboarding`, or `unknown`), `has_business_profile`, and `in_onboarding`.
    - If `ready` is `false` (`needs_login: true` or `geo_blocked: true`), **stop and notify the user** — never attempt to handle Google credentials or bypass sign-in/CAPTCHA prompts.
 2. **Ensure Business Profile exists (one-time per brand):**
-   - If `url` is `/pomelli/onboarding`, run `pomelli_extract_dna(business_url)` with the client's website URL and wait for completion.
+   - If `in_onboarding` is `true` (and `has_business_profile` is `false`), run `pomelli_extract_dna(business_url, account=...)` with the client's website URL and wait for completion.
+   - If `has_business_profile` is `true`, `pomelli_extract_dna` will refuse with a `profile exists; reset required` error. **Never click "Reset Business Profile"** — ask the user before making any profile reset manually.
 3. **Generate assets:**
-   - **Campaign:** Call `pomelli_create_campaign(brief, aspect_ratio)` where `aspect_ratio` is `"story"` (9:16), `"square"` (1:1), or `"feed"` (4:5).
+   - **Campaign:** Call `pomelli_create_campaign(brief, aspect_ratio, account=...)` where `aspect_ratio` is `"story"` (9:16), `"square"` (1:1), or `"feed"` (4:5).
      - Specify target language inside `brief` if non-English copy is needed (e.g. `"Write all copy in Dutch."`).
      - If `failed_detected` is `true` ("high demand"), retry once or inform the user.
-     - If `idle` is `false`, call `pomelli_wait_done(timeout_s=300)` **before** downloading.
+     - If `idle` is `false`, call `pomelli_wait_done(timeout_s=300, account=...)` **before** downloading.
    - **Photoshoot:** Call `pomelli_photoshoot`:
-     - Real product photo (best fidelity): pass `image_path` (absolute path to local product photo) or `asset_index`, plus `aspect_ratio` and `out_dir`.
-     - Prompt-based render (no product photo needed): pass `prompt`, `aspect_ratio`, and `out_dir`.
-   - **Brand Book:** Call `pomelli_brand_book(cover_index=0)` to retrieve or generate the Brand Book.
+     - Real product photo (best fidelity): pass `image_path` (absolute path to local product photo) or `asset_index`, plus `aspect_ratio`, `out_dir`, and optional `account`.
+     - Prompt-based render (no product photo needed): pass `prompt`, `aspect_ratio`, `out_dir`, and optional `account`.
+   - **Brand Book:** Call `pomelli_brand_book(cover_index=0, account=...)` to retrieve or generate the Brand Book.
 4. **Download generated images:**
-   - Always ensure generation has settled (`pomelli_wait_done`) before calling `pomelli_download_assets(out_dir)` — downloading early captures stale or partial images.
+   - Always ensure generation has settled (`pomelli_wait_done`) before calling `pomelli_download_assets(out_dir, account=...)` — downloading early captures stale or partial images.
    - Inspect downloaded file paths and share/attach them cleanly.
 
 ## Guardrails
 
+- **Never click "Reset Business Profile" or delete campaigns.** Destructive account/profile resets must only be done manually by the user.
 - **Never click upload buttons with `pomelli_click`.** Always use `pomelli_upload(click_target, file_path)` (or `pomelli_photoshoot(image_path=...)`) so Chrome intercepts the file chooser without opening a blocking native OS dialog.
 - **Respect monthly beta quota (~300 image generations/month per Google account).** Draft clear, complete briefs before generating rather than running speculative loops.
 - **Human review required before publishing.** AI creatives can invent product details or mangle prices — always flag outputs for human review before external posting.
