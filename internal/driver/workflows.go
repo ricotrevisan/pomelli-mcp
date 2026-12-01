@@ -205,6 +205,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
+		if err := AssertStatusAccount(st, account); err != nil {
+			return err
+		}
 		if !st.Ready {
 			res = PhotoshootResult{
 				OK:    false,
@@ -212,6 +215,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 				Error: "Pomelli session is not ready (sign in or check geo availability first).",
 			}
 			return nil
+		}
+		if err := assertPageAccount(p, account); err != nil {
+			return err
 		}
 
 		if prompt != "" {
@@ -391,6 +397,9 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
+		if err := AssertStatusAccount(st, account); err != nil {
+			return err
+		}
 		if !st.Ready {
 			res = BrandBookResult{
 				OK:    false,
@@ -402,6 +411,9 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 
 		// Wait for initial "Loading your Brand Book" banner to settle.
 		_, _ = waitIdleOnPage(ctx, p, 2*time.Second, 60*time.Second, nil)
+		if err := assertPageAccount(p, account); err != nil {
+			return err
+		}
 		body, err := pageBodyText(p)
 		if err != nil {
 			return err

@@ -47,6 +47,7 @@ func TestIsPomelliURL(t *testing.T) {
 		"https://labs.google.com/pomelli/",
 		"https://labs.google.com/pomelli/onboarding",
 		"https://labs.google.com/pomelli/campaigns/abc123",
+		"https://labs.google.com/pomelli/campaigns/pomelli",
 		"https://labs.google.com/u/0/pomelli",
 		"https://labs.google.com/u/0/pomelli/",
 		"https://labs.google.com/u/1/pomelli/onboarding",
@@ -69,6 +70,8 @@ func TestIsPomelliURL(t *testing.T) {
 		"https://user@labs.google.com/pomelli",
 		"https://labs.google.com/pomelli-evil",
 		"https://labs.google.com/u/1/pomelli-evil",
+		"https://labs.google.com/u/01/pomelli",
+		"https://labs.google.com/u/00/pomelli",
 		"https://labs.google.com/u/x/pomelli",
 		"https://labs.google.com/u/-1/pomelli",
 		"https://labs.google.com/u//pomelli",
@@ -92,6 +95,33 @@ func TestIsPomelliURL(t *testing.T) {
 	}
 }
 
+func TestParseAndRewriteSubpathEndingInPomelli(t *testing.T) {
+	parsed, ok := ParsePomelliURL("https://labs.google.com/pomelli/campaigns/pomelli")
+	if !ok {
+		t.Fatalf("expected valid Pomelli URL")
+	}
+	if parsed.SubPath != "/campaigns/pomelli" {
+		t.Fatalf("expected SubPath=/campaigns/pomelli, got %q", parsed.SubPath)
+	}
+	rewritten, err := RewritePomelliURLForAccount("https://labs.google.com/pomelli/campaigns/pomelli?tab=1", 1)
+	if err != nil {
+		t.Fatalf("RewritePomelliURLForAccount failed: %v", err)
+	}
+	want := "https://labs.google.com/u/1/pomelli/campaigns/pomelli?tab=1"
+	if rewritten != want {
+		t.Fatalf("got %q, want %q", rewritten, want)
+	}
+
+	rootParsed, ok := ParsePomelliURL("https://labs.google.com/pomelli")
+	if !ok || rootParsed.SubPath != "" {
+		t.Fatalf("expected empty SubPath for root, got %+v (ok=%v)", rootParsed, ok)
+	}
+	slashParsed, ok := ParsePomelliURL("https://labs.google.com/u/0/pomelli/")
+	if !ok || slashParsed.SubPath != "/" || !slashParsed.ExplicitAccount || slashParsed.Account != 0 {
+		t.Fatalf("unexpected slash parse: %+v (ok=%v)", slashParsed, ok)
+	}
+}
+
 func TestValidatePomelliURL(t *testing.T) {
 	allowed := []string{
 		"https://labs.google.com/pomelli",
@@ -109,6 +139,12 @@ func TestValidatePomelliURL(t *testing.T) {
 		}
 	}
 
+	// Canonicalizes uppercase scheme/host.
+	canon, err := ValidatePomelliURL("HTTPS://LABS.GOOGLE.COM/u/1/pomelli/onboarding", false)
+	if err != nil || canon != "https://labs.google.com/u/1/pomelli/onboarding" {
+		t.Errorf("expected canonical URL, got (%q, %v)", canon, err)
+	}
+
 	blocked := []string{
 		"",
 		"https://mail.google.com",
@@ -118,6 +154,7 @@ func TestValidatePomelliURL(t *testing.T) {
 		"https://labs.google.com.evil.com/u/1/pomelli",
 		"https://labs.google.com@evil.com/pomelli",
 		"https://labs.google.com:8443/pomelli",
+		"https://labs.google.com/u/01/pomelli",
 		"https://labs.google.com/u/x/pomelli",
 		"https://labs.google.com/u/1/notpomelli",
 		"https://labs.google.com/pomelli-evil",
@@ -202,6 +239,27 @@ func TestSelectTabForAccount(t *testing.T) {
 	}
 }
 
+func TestIsCachedURLAllowedForAccount(t *testing.T) {
+	if !isCachedURLAllowedForAccount("https://labs.google.com/u/1/pomelli/onboarding", 1, false) {
+		t.Errorf("expected matching account 1 URL to stay cached")
+	}
+	if isCachedURLAllowedForAccount("https://labs.google.com/u/0/pomelli/", 1, false) {
+		t.Errorf("expected mismatched account 0 URL to be evicted for account 1")
+	}
+	if isCachedURLAllowedForAccount("https://labs.google.com/pomelli/about/", 0, false) {
+		t.Errorf("expected about page to be evicted so logged-in tabs are re-discovered")
+	}
+	if !isCachedURLAllowedForAccount("https://accounts.google.com/v3/signin", 1, false) {
+		t.Errorf("expected accounts.google.com sign-in redirect to remain cached")
+	}
+	if isCachedURLAllowedForAccount("https://youtube.com/watch?v=1", 1, false) {
+		t.Errorf("expected unrelated site to be evicted when allowAny=false")
+	}
+	if !isCachedURLAllowedForAccount("https://example.com", 1, true) {
+		t.Errorf("expected unrelated site to stay cached when allowAny=true")
+	}
+}
+
 func TestResolveGotoTarget(t *testing.T) {
 	// Explicit /u/1/ URL with default account 0 and no explicit account arg -> targets account 1.
 	acct, target, err := ResolveGotoTarget("https://labs.google.com/u/1/pomelli/onboarding", 0, 0, false)
@@ -245,10 +303,11 @@ func TestDefaultAccountFromEnv(t *testing.T) {
 	}
 }
 
-func TestExtractEmailFromAriaLabel(t *testing.T) {
+func TestExtractEmailFromAriaLabels(t *testing.T) {
 	cases := map[string]string{
-		"Google Account: rico.trevisan@agilar.org":                                   "rico.trevisan@agilar.org",
+		"Google Account: rico.trevisan@agilar.org":                                     "rico.trevisan@agilar.org",
 		"Google Account: Rico Trevisan  \n(rico.trevisan@gmail.com), Google membership": "rico.trevisan@gmail.com",
+		"Follow @brand":    "",
 		"No email present": "",
 		"":                 "",
 	}
@@ -257,12 +316,22 @@ func TestExtractEmailFromAriaLabel(t *testing.T) {
 			t.Errorf("ExtractEmailFromAriaLabel(%q) = %q, want %q", in, got, want)
 		}
 	}
+
+	// Must skip non-email labels (like "@brand" or "Google") and find the real Google Account avatar email.
+	got := ExtractEmailFromAriaLabels([]string{
+		"Follow @mybrand",
+		"Google",
+		"Google Account: rico.trevisan@agilar.org",
+	})
+	if got != "rico.trevisan@agilar.org" {
+		t.Errorf("ExtractEmailFromAriaLabels = %q, want rico.trevisan@agilar.org", got)
+	}
 }
 
 func TestEvaluateStatus(t *testing.T) {
 	sAbout := EvaluateStatus("https://labs.google.com/pomelli/about/", "Pomelli", "Pomelli\nLet's get started")
-	if !sAbout.NeedsLogin || sAbout.Ready || sAbout.HasBusinessProfile || sAbout.InOnboarding {
-		t.Errorf("expected /about/ to need login and not be ready: %+v", sAbout)
+	if !sAbout.NeedsLogin || sAbout.Ready || sAbout.HasBusinessProfile || sAbout.InOnboarding || sAbout.ProfileState != ProfileStateUnknown {
+		t.Errorf("expected /about/ to need login and have unknown profile state: %+v", sAbout)
 	}
 
 	sAboutU1 := EvaluateStatus("https://labs.google.com/u/1/pomelli/about/", "Pomelli", "Pomelli")
@@ -285,35 +354,117 @@ func TestEvaluateStatus(t *testing.T) {
 		t.Errorf("expected geo-blocked not ready: %+v", sGeo)
 	}
 
-	sReadyOnboarding := EvaluateStatus("https://labs.google.com/u/1/pomelli/onboarding", "Pomelli", "Enter your website\nWe'll analyze your business and generate your Business Profile")
+	// Onboarding via /onboarding URL (works across locales).
+	sReadyOnboarding := EvaluateStatus("https://labs.google.com/u/1/pomelli/onboarding", "Pomelli", "Voer je website in")
 	if !sReadyOnboarding.OnPomelli || sReadyOnboarding.NeedsLogin || sReadyOnboarding.GeoBlocked || !sReadyOnboarding.Ready {
 		t.Errorf("expected authenticated /u/1/pomelli/onboarding to be ready: %+v", sReadyOnboarding)
 	}
-	if sReadyOnboarding.Account != 1 || !sReadyOnboarding.InOnboarding || sReadyOnboarding.HasBusinessProfile {
-		t.Errorf("expected account=1, in_onboarding=true, has_business_profile=false: %+v", sReadyOnboarding)
+	if sReadyOnboarding.Account != 1 || !sReadyOnboarding.InOnboarding || sReadyOnboarding.HasBusinessProfile || sReadyOnboarding.ProfileState != ProfileStateOnboarding {
+		t.Errorf("expected account=1, onboarding state: %+v", sReadyOnboarding)
 	}
 
-	sReadyProfile := EvaluateStatus("https://labs.google.com/u/0/pomelli/", "Pomelli by Google Labs", "Business Profile\nOverview\nCampaigns\nGenerate Brief")
-	if !sReadyProfile.OnPomelli || !sReadyProfile.Ready || sReadyProfile.Account != 0 || sReadyProfile.InOnboarding || !sReadyProfile.HasBusinessProfile {
-		t.Errorf("expected account=0, ready=true, has_business_profile=true, in_onboarding=false: %+v", sReadyProfile)
+	// Non-English onboarding at root detected via structural DOM input signal.
+	sDomOnboarding := EvaluateStatusWithSignals("https://labs.google.com/u/1/pomelli/", "Pomelli", "Voer je website in", PageSignals{HasOnboardingInput: true})
+	if !sDomOnboarding.InOnboarding || sDomOnboarding.HasBusinessProfile || sDomOnboarding.ProfileState != ProfileStateOnboarding {
+		t.Errorf("expected structural onboarding input to classify as onboarding: %+v", sDomOnboarding)
+	}
+
+	// Existing profile whose generated brand copy contains onboarding-like phrases MUST NOT be misclassified as onboarding.
+	sFakeOnboardingCopy := EvaluateStatusWithSignals(
+		"https://labs.google.com/u/0/pomelli/",
+		"Pomelli by Google Labs",
+		"Campaigns\nPhotoshoot\nBrand Book\nRecent Campaigns\nWe help startups build your business profile and enter your website for better SEO.",
+		PageSignals{HasWorkspaceUI: true},
+	)
+	if sFakeOnboardingCopy.InOnboarding || !sFakeOnboardingCopy.HasBusinessProfile || sFakeOnboardingCopy.ProfileState != ProfileStateExists {
+		t.Errorf("expected profile page with onboarding-like brand copy to remain ProfileStateExists: %+v", sFakeOnboardingCopy)
+	}
+
+	// Loading / indeterminate page MUST NOT falsely claim profile exists.
+	sLoading := EvaluateStatusWithSignals(
+		"https://labs.google.com/u/1/pomelli/",
+		"Pomelli by Google Labs",
+		"Loading your Business Profile...",
+		PageSignals{IsBusy: true},
+	)
+	if sLoading.HasBusinessProfile || sLoading.InOnboarding || sLoading.ProfileState != ProfileStateUnknown {
+		t.Errorf("expected loading page to report ProfileStateUnknown: %+v", sLoading)
 	}
 }
 
-func TestCheckCanExtractDNA(t *testing.T) {
-	onboarding := StatusResult{Account: 1, URL: "https://labs.google.com/u/1/pomelli/onboarding", OnPomelli: true, Ready: true, InOnboarding: true, HasBusinessProfile: false}
-	if err := CheckCanExtractDNA(onboarding); err != nil {
-		t.Errorf("expected onboarding status to allow ExtractDNA, got %v", err)
+func TestAssertStatusAccountAndCheckCanExtractDNA(t *testing.T) {
+	onboarding := StatusResult{
+		Account:            1,
+		URL:                "https://labs.google.com/u/1/pomelli/onboarding",
+		OnPomelli:          true,
+		Ready:              true,
+		ProfileState:       ProfileStateOnboarding,
+		InOnboarding:       true,
+		HasBusinessProfile: false,
+	}
+	if err := CheckCanExtractDNA(onboarding, 1); err != nil {
+		t.Errorf("expected onboarding status on account 1 to allow ExtractDNA, got %v", err)
 	}
 
-	existing := StatusResult{Account: 0, URL: "https://labs.google.com/u/0/pomelli/", OnPomelli: true, Ready: true, InOnboarding: false, HasBusinessProfile: true}
-	err := CheckCanExtractDNA(existing)
+	// Redirect mismatch: requested account 1, landed on account 0 -> MUST fail!
+	redirectedToZero := StatusResult{
+		Account:            0,
+		URL:                "https://labs.google.com/pomelli/onboarding",
+		OnPomelli:          true,
+		Ready:              true,
+		ProfileState:       ProfileStateOnboarding,
+		InOnboarding:       true,
+		HasBusinessProfile: false,
+	}
+	if err := AssertStatusAccount(redirectedToZero, 1); err == nil || !strings.Contains(err.Error(), "landed on account 0") {
+		t.Errorf("expected account mismatch error, got %v", err)
+	}
+	if err := CheckCanExtractDNA(redirectedToZero, 1); err == nil || !strings.Contains(err.Error(), "landed on account 0") {
+		t.Errorf("expected CheckCanExtractDNA to reject redirected account 0 when account 1 requested, got %v", err)
+	}
+
+	// Existing profile -> explicit "profile exists; reset required" error.
+	existing := StatusResult{
+		Account:            0,
+		URL:                "https://labs.google.com/u/0/pomelli/",
+		OnPomelli:          true,
+		Ready:              true,
+		ProfileState:       ProfileStateExists,
+		InOnboarding:       false,
+		HasBusinessProfile: true,
+	}
+	err := CheckCanExtractDNA(existing, 0)
 	if err == nil || !strings.Contains(err.Error(), "profile exists; reset required") {
 		t.Errorf("expected 'profile exists; reset required' error, got %v", err)
 	}
 
+	// Unknown / loading state -> refuses WITHOUT telling the user to reset a profile.
+	unknown := StatusResult{
+		Account:            1,
+		URL:                "https://labs.google.com/u/1/pomelli/",
+		OnPomelli:          true,
+		Ready:              true,
+		ProfileState:       ProfileStateUnknown,
+		InOnboarding:       false,
+		HasBusinessProfile: false,
+	}
+	err = CheckCanExtractDNA(unknown, 1)
+	if err == nil || strings.Contains(err.Error(), "reset required") || !strings.Contains(err.Error(), "could not be confirmed") {
+		t.Errorf("expected unknown-state refusal without reset claim, got %v", err)
+	}
+
 	notReady := StatusResult{Account: 1, Ready: false, NeedsLogin: true}
-	if err := CheckCanExtractDNA(notReady); err == nil {
+	if err := CheckCanExtractDNA(notReady, 1); err == nil {
 		t.Errorf("expected not-ready status to fail CheckCanExtractDNA")
+	}
+}
+
+func TestWithAccountPageHonorsCanceledContext(t *testing.T) {
+	c := New(Config{CDPURL: "http://127.0.0.1:1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.Status(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled before CDP dial, got: %v", err)
 	}
 }
 

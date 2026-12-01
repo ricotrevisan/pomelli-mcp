@@ -136,7 +136,7 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_status",
-		Description: "Pomelli session state: active account index, signed-in email (if readable), logged in, geo availability, ready, and whether a Business Profile exists or the account is in onboarding. Accepts optional `account` index overriding POMELLI_ACCOUNT. Includes a screenshot path.",
+		Description: "Pomelli session state: active account index, signed-in email (if readable), logged in, geo availability, ready, and Business Profile / onboarding state (`profile_state`: exists, onboarding, or unknown). Accepts optional `account` index overriding POMELLI_ACCOUNT. Includes a screenshot path.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in accountInput) (*mcp.CallToolResult, driver.StatusResult, error) {
 		res, err := drv.Status(withOptionalAccount(ctx, in.Account))
 		return nil, res, err
@@ -168,7 +168,7 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_upload",
-		Description: "Safely upload a local file by intercepting Chrome's file chooser over CDP BEFORE clicking `click_target`, preventing native OS dialogs from blocking Chrome.",
+		Description: "Safely upload a local file on the selected account's tab by intercepting Chrome's file chooser over CDP BEFORE clicking `click_target`, preventing native OS dialogs from blocking Chrome. Supports optional `account` index.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in uploadInput) (*mcp.CallToolResult, driver.UploadResult, error) {
 		res, err := drv.UploadVia(withOptionalAccount(ctx, in.Account), in.ClickTarget, in.FilePath)
 		return nil, res, err

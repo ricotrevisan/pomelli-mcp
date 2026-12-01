@@ -77,7 +77,7 @@ Every tool accepts an optional `account` (integer) argument overriding `POMELLI_
 
 | Tool | What it does |
 |---|---|
-| `pomelli_status` | Session state: active `account`, `account_email` (if readable), logged in, geo-available, ready, `has_business_profile`, `in_onboarding` |
+| `pomelli_status` | Session state: active `account`, `account_email` (if readable), logged in, geo-available, ready, `profile_state` (`exists`/`onboarding`/`unknown`), `has_business_profile`, `in_onboarding` |
 | `pomelli_snapshot` | Dump visible UI elements, clickable cards, headings + screenshot |
 | `pomelli_read_page` | Read visible page text (DNA, campaign copy, ideas) |
 | `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL during onboarding (errors if a profile already exists; never resets) |

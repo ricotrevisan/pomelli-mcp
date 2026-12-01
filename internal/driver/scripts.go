@@ -206,19 +206,49 @@ const listImagesJS = `(minPx) => Array.from(document.images)
 
 const accountAvatarAriaJS = `() => {
   const selectors = [
-    'a[role="button"][aria-label*="@"]',
-    'a[aria-label*="@"]',
-    'button[aria-label*="@"]',
-    '[role="button"][aria-label*="@"]',
-    '[aria-label*="@"]'
+    'a[href*="accounts.google.com/SignOutOptions"][aria-label]',
+    'a[role="button"][aria-label*="Google"]',
+    'button[aria-label*="Google"]',
+    'a[href*="accounts.google.com"][aria-label]'
   ];
+  const labels = [];
+  const seen = new Set();
   for (const sel of selectors) {
     for (const el of document.querySelectorAll(sel)) {
       const label = (el.getAttribute('aria-label') || '').trim();
-      if (label.includes('@')) return label;
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
+      }
     }
   }
-  return '';
+  return labels;
+}`
+
+const pageSignalsJS = `() => {
+  const isVis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  };
+  const hasWorkspaceNav = Array.from(document.querySelectorAll('nav, [role="navigation"], mat-sidenav, mat-nav-list'))
+    .some(el => isVis(el) && ((el.innerText || '').trim().length > 20));
+  const hasCampaignTextarea = Array.from(document.querySelectorAll('textarea'))
+    .some(el => isVis(el));
+  const hasOnboardingInput = Array.from(document.querySelectorAll('input'))
+    .some(el => {
+      if (!isVis(el) || el.disabled) return false;
+      const t = (el.type || 'text').toLowerCase();
+      if (!['text', 'url', 'search', ''].includes(t)) return false;
+      const ph = (el.getAttribute('placeholder') || '').toLowerCase();
+      const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+      return t === 'url' || ph.includes('www.') || ph.includes('http') || ph.includes('website') || aria.includes('website') || aria.includes('url');
+    });
+  return {
+    has_workspace_ui: hasWorkspaceNav || hasCampaignTextarea,
+    has_onboarding_input: hasOnboardingInput,
+  };
 }`
 
 const fetchInPageJS = `async (url) => {

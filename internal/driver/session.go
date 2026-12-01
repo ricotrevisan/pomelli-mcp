@@ -3,8 +3,10 @@ package driver
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -119,6 +121,9 @@ func (c *Client) resetLocked() {
 }
 
 func (c *Client) ensureBrowserLocked(ctx context.Context) (*rod.Browser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if c.browser != nil {
 		return c.browser, nil
 	}
@@ -127,8 +132,16 @@ func (c *Client) ensureBrowserLocked(ctx context.Context) (*rod.Browser, error) 
 		return nil, err
 	}
 	cdpCtx, cdpCancel := context.WithCancel(context.Background())
-	b := rod.New().ControlURL(wsURL).Context(cdpCtx)
-	if err := b.Connect(); err != nil {
+	// NoDefaultDevice prevents Rod from altering viewport/UA emulation when attaching to existing tabs.
+	b := rod.New().ControlURL(wsURL).NoDefaultDevice().Context(cdpCtx)
+	stopWatch := context.AfterFunc(ctx, cdpCancel)
+	err = b.Connect()
+	if !stopWatch() {
+		if err == nil {
+			err = ctx.Err()
+		}
+	}
+	if err != nil {
 		cdpCancel()
 		return nil, fmt.Errorf("connect over CDP (%s): %w", wsURL, err)
 	}
@@ -140,6 +153,29 @@ func (c *Client) ensureBrowserLocked(ctx context.Context) (*rod.Browser, error) 
 	return b, nil
 }
 
+func isCachedURLAllowedForAccount(rawURL string, account int, allowAny bool) bool {
+	if parsed, isPomelli := ParsePomelliURL(rawURL); isPomelli {
+		if parsed.Account != account {
+			// Tab was navigated to a different Pomelli account; never drive it for this account.
+			return false
+		}
+		if parsed.IsAbout {
+			// Re-scan targets in case a logged-in tab for this account now exists.
+			return false
+		}
+		return true
+	}
+	if allowAny {
+		return true
+	}
+	// Keep cached tab only if it is on Google's sign-in flow so Status can report needs_login;
+	// evict unrelated sites (e.g. if the user navigated the tab elsewhere).
+	if u, err := url.Parse(rawURL); err == nil && strings.EqualFold(u.Hostname(), "accounts.google.com") {
+		return true
+	}
+	return false
+}
+
 func (c *Client) pageHealthyForAccountLocked(ctx context.Context, account int) (*rod.Page, bool) {
 	if c.browser == nil {
 		return nil, false
@@ -148,29 +184,41 @@ func (c *Client) pageHealthyForAccountLocked(ctx context.Context, account int) (
 	if !ok || pg == nil {
 		return nil, false
 	}
-	info, err := pg.Context(ctx).Info()
+	// Run a lightweight session-level eval bounded by ctx so detached sessions and
+	// canceled contexts are caught immediately (unlike Target.getTargetInfo alone).
+	v, err := pg.Context(ctx).Eval(`() => location.href`)
 	if err != nil {
 		delete(c.pages, account)
 		return nil, false
 	}
-	if parsed, isPomelli := ParsePomelliURL(info.URL); isPomelli {
-		if parsed.Account != account {
-			// Tab was manually navigated to a different account; never drive it for this account.
-			delete(c.pages, account)
-			return nil, false
-		}
-		if parsed.IsAbout {
-			// Re-scan tabs in case a logged-in tab for this account now exists.
-			delete(c.pages, account)
-			return nil, false
-		}
+	href := v.Value.Str()
+	if !isCachedURLAllowedForAccount(href, account, c.cfg.AllowAnyURL) {
+		delete(c.pages, account)
+		return nil, false
 	}
 	return pg, true
 }
 
+func listPageTargets(ctx context.Context, b *rod.Browser) ([]*proto.TargetTargetInfo, error) {
+	res, err := (proto.TargetGetTargets{}).Call(b.Context(ctx))
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]*proto.TargetTargetInfo, 0, len(res.TargetInfos))
+	for _, info := range res.TargetInfos {
+		if info.Type == proto.TargetTargetInfoTypePage {
+			targets = append(targets, info)
+		}
+	}
+	return targets, nil
+}
+
 func (c *Client) ensurePageLocked(ctx context.Context, account int) (*rod.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if pg, ok := c.pageHealthyForAccountLocked(ctx, account); ok {
-		_, _ = pg.Activate()
+		_, _ = pg.Context(ctx).Activate()
 		return pg, nil
 	}
 
@@ -179,49 +227,58 @@ func (c *Client) ensurePageLocked(ctx context.Context, account int) (*rod.Page, 
 		return nil, err
 	}
 
-	pages, err := b.Pages()
+	// Discover tabs via CDP Target.getTargets metadata BEFORE attaching so we never
+	// attach a CDP session to (or mutate emulation on) another account's tab.
+	targets, err := listPageTargets(ctx, b)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		// CDP connection may have gone stale; reconnect once.
 		c.resetLocked()
 		b, err = c.ensureBrowserLocked(ctx)
 		if err != nil {
 			return nil, err
 		}
-		pages, err = b.Pages()
+		targets, err = listPageTargets(ctx, b)
 		if err != nil {
 			c.resetLocked()
-			return nil, fmt.Errorf("list Chrome tabs: %w", err)
+			return nil, fmt.Errorf("list Chrome targets: %w", err)
 		}
 	}
 
-	validPages := make([]*rod.Page, 0, len(pages))
-	urls := make([]string, 0, len(pages))
-	for _, pg := range pages {
-		info, err := pg.Info()
-		if err != nil {
-			continue
-		}
-		validPages = append(validPages, pg)
-		urls = append(urls, info.URL)
+	urls := make([]string, len(targets))
+	for i, t := range targets {
+		urls[i] = t.URL
 	}
 
 	var target *rod.Page
 	if idx := SelectTabForAccount(urls, account); idx >= 0 {
-		target = validPages[idx]
+		pg, err := b.PageFromTarget(targets[idx].TargetID)
+		if err != nil {
+			return nil, fmt.Errorf("attach to Pomelli tab for account %d: %w", account, err)
+		}
+		target = pg
 	} else {
 		pg, err := b.Page(proto.TargetCreateTarget{URL: PomelliURL(account, "")})
 		if err != nil {
 			return nil, fmt.Errorf("open Pomelli tab for account %d: %w", account, err)
 		}
-		_ = pg.Context(ctx).WaitLoad()
-		waitForHydration(ctx, pg.Context(ctx), 5*time.Second)
 		target = pg
+		_ = target.Context(ctx).WaitLoad()
+		waitForHydration(ctx, target.Context(ctx), 5*time.Second)
+
+		// Verify Google did not redirect the newly opened tab onto a different Pomelli account.
+		if err := assertPageAccount(target.Context(ctx), account); err != nil {
+			_ = target.Close()
+			return nil, err
+		}
 	}
 
-	_, _ = target.Activate()
+	_, _ = target.Context(ctx).Activate()
 	// Always intercept native OS file chooser dialogs at the CDP level so an
 	// accidental click on an upload button can never deadlock Chrome/CDP.
-	_ = proto.PageSetInterceptFileChooserDialog{Enabled: true}.Call(target)
+	_ = proto.PageSetInterceptFileChooserDialog{Enabled: true}.Call(target.Context(ctx))
 
 	c.pages[account] = target
 	return target, nil
@@ -231,15 +288,26 @@ func (c *Client) withAccountPage(ctx context.Context, account int, fn func(p *ro
 	if account < 0 {
 		return fmt.Errorf("invalid account index %d: must be >= 0", account)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	page, err := c.ensurePageLocked(ctx, account)
 	if err != nil {
 		return err
 	}
 	if err := fn(page.Context(ctx)); err != nil {
-		if _, ok := c.pageHealthyForAccountLocked(ctx, account); !ok {
+		if ctx.Err() == nil {
+			if _, ok := c.pageHealthyForAccountLocked(ctx, account); !ok {
+				delete(c.pages, account)
+			}
+		} else {
+			// Drop cached handle after cancellation so an interrupted session cannot poison later calls.
 			delete(c.pages, account)
 		}
 		return err

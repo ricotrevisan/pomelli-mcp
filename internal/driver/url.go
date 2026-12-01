@@ -19,7 +19,8 @@ const (
 	AppURL        = "https://labs.google.com/pomelli"
 )
 
-var pomelliPathRe = regexp.MustCompile(`^(?:/u/([0-9]+))?/pomelli(?:/(.*))?$`)
+// Reject leading zeros (e.g. /u/01/pomelli) while allowing /u/0/ and /u/1/, /u/10/, etc.
+var pomelliPathRe = regexp.MustCompile(`^(?:/u/(0|[1-9][0-9]*))?/pomelli(?:/(.*))?$`)
 
 // ParsedPomelliURL holds the validated components of a Google Labs Pomelli URL.
 type ParsedPomelliURL struct {
@@ -46,6 +47,7 @@ func PomelliURL(account int, subPath string) string {
 }
 
 // DefaultAccountFromEnv reads POMELLI_ACCOUNT (non-negative integer, default 0).
+// Logs a warning to stderr and falls back to 0 if set to an invalid or negative value.
 func DefaultAccountFromEnv() int {
 	v := strings.TrimSpace(os.Getenv("POMELLI_ACCOUNT"))
 	if v == "" {
@@ -53,6 +55,7 @@ func DefaultAccountFromEnv() int {
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 0 {
+		fmt.Fprintf(os.Stderr, "pomelli-mcp warning: ignoring invalid POMELLI_ACCOUNT=%q (must be a non-negative integer; defaulting to 0)\n", v)
 		return 0
 	}
 	return n
@@ -95,14 +98,14 @@ func ParsePomelliURL(rawURL string) (ParsedPomelliURL, bool) {
 	if hasUnsafePathComponents(u) {
 		return ParsedPomelliURL{}, false
 	}
-	m := pomelliPathRe.FindStringSubmatch(u.Path)
-	if m == nil {
+	idx := pomelliPathRe.FindStringSubmatchIndex(u.Path)
+	if idx == nil {
 		return ParsedPomelliURL{}, false
 	}
 
 	var parsed ParsedPomelliURL
-	if m[1] != "" {
-		acct, err := strconv.Atoi(m[1])
+	if idx[2] != -1 {
+		acct, err := strconv.Atoi(u.Path[idx[2]:idx[3]])
 		if err != nil || acct < 0 {
 			return ParsedPomelliURL{}, false
 		}
@@ -110,10 +113,10 @@ func ParsePomelliURL(rawURL string) (ParsedPomelliURL, bool) {
 		parsed.ExplicitAccount = true
 	}
 
-	if strings.HasSuffix(u.Path, "/pomelli") {
-		parsed.SubPath = ""
+	if idx[4] != -1 {
+		parsed.SubPath = "/" + u.Path[idx[4]:idx[5]]
 	} else {
-		parsed.SubPath = "/" + m[2]
+		parsed.SubPath = ""
 	}
 
 	trimmedSub := strings.TrimRight(parsed.SubPath, "/")
@@ -142,7 +145,7 @@ func AllowAnyURLFromEnv() bool {
 
 // ValidatePomelliURL ensures rawURL stays on https://labs.google.com/pomelli* or
 // https://labs.google.com/u/<digits>/pomelli* unless allowAny is true (in which case
-// only http/https schemes are permitted).
+// only http/https schemes are permitted), returning the canonical serialized URL.
 func ValidatePomelliURL(rawURL string, allowAny bool) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || rawURL == "" {
@@ -153,7 +156,8 @@ func ValidatePomelliURL(rawURL string, allowAny bool) (string, error) {
 		if (scheme != "http" && scheme != "https") || u.Host == "" {
 			return "", fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 		}
-		return rawURL, nil
+		u.Scheme = scheme
+		return u.String(), nil
 	}
 	if !IsPomelliURL(rawURL) {
 		return "", fmt.Errorf(
@@ -161,7 +165,9 @@ func ValidatePomelliURL(rawURL string, allowAny bool) (string, error) {
 			rawURL,
 		)
 	}
-	return rawURL, nil
+	u.Scheme = "https"
+	u.Host = PomelliHost
+	return u.String(), nil
 }
 
 // RewritePomelliURLForAccount rewrites a validated Pomelli URL to target the requested account index
@@ -178,14 +184,13 @@ func RewritePomelliURLForAccount(rawURL string, account int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	newPath := "/pomelli"
-	if account > 0 {
-		newPath = fmt.Sprintf("/u/%d/pomelli", account)
+	base, err := url.Parse(PomelliURL(account, ""))
+	if err != nil {
+		return "", err
 	}
-	if parsed.SubPath != "" {
-		newPath += parsed.SubPath
-	}
-	u.Path = newPath
+	u.Scheme = base.Scheme
+	u.Host = base.Host
+	u.Path = base.Path + parsed.SubPath
 	u.RawPath = ""
 	return u.String(), nil
 }

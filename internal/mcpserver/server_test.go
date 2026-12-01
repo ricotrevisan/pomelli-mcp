@@ -32,6 +32,7 @@ func (f *fakeDriver) Status(ctx context.Context) (driver.StatusResult, error) {
 		Title:        "Pomelli",
 		OnPomelli:    true,
 		Ready:        true,
+		ProfileState: driver.ProfileStateOnboarding,
 		InOnboarding: true,
 	}, nil
 }
@@ -113,6 +114,37 @@ func (f *fakeDriver) EvalJS(ctx context.Context, expr string) (driver.JSResult, 
 	return driver.JSResult{Result: expr}, nil
 }
 
+func assertAccountSchemaOptionalInteger(t *testing.T, tool *mcp.Tool) {
+	t.Helper()
+	rawSchema, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatalf("marshal schema for %s: %v", tool.Name, err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type any `json:"type"`
+		} `json:"properties"`
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(rawSchema, &schema); err != nil {
+		t.Fatalf("unmarshal schema for %s: %v", tool.Name, err)
+	}
+	prop, ok := schema.Properties["account"]
+	if !ok {
+		t.Fatalf("tool %s missing 'account' property: %s", tool.Name, string(rawSchema))
+	}
+	// Go MCP SDK encodes *int as "integer" or ["null", "integer"].
+	typeJSON, _ := json.Marshal(prop.Type)
+	if !strings.Contains(string(typeJSON), "integer") {
+		t.Errorf("tool %s 'account' property must be integer, got %s", tool.Name, string(typeJSON))
+	}
+	for _, req := range schema.Required {
+		if req == "account" {
+			t.Errorf("tool %s 'account' property must be optional, but appears in required: %v", tool.Name, schema.Required)
+		}
+	}
+}
+
 func connectInMemory(t *testing.T, drv *fakeDriver, opts Options) (*mcp.ClientSession, func()) {
 	t.Helper()
 	ctx := context.Background()
@@ -147,13 +179,7 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 	names := make(map[string]bool)
 	for _, tool := range list.Tools {
 		names[tool.Name] = true
-		rawSchema, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			t.Fatalf("marshal schema for %s: %v", tool.Name, err)
-		}
-		if !strings.Contains(string(rawSchema), `"account"`) {
-			t.Errorf("expected tool %s schema to expose optional 'account' argument: %s", tool.Name, string(rawSchema))
-		}
+		assertAccountSchemaOptionalInteger(t, tool)
 	}
 	if !names["pomelli_upload"] || !names["pomelli_photoshoot"] || !names["pomelli_brand_book"] {
 		t.Errorf("expected pomelli_upload, pomelli_photoshoot, and pomelli_brand_book tools to be registered: %v", names)
@@ -166,6 +192,7 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 		"https://mail.google.com",
 		"https://labs.google.com.evil.com/pomelli",
 		"https://labs.google.com/u/x/pomelli",
+		"https://labs.google.com/u/01/pomelli",
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 			Name:      "pomelli_goto",
@@ -185,16 +212,27 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 		}
 	}
 
-	// Verify /u/1/pomelli/onboarding is accepted.
-	okGoto, err := cs.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "pomelli_goto",
-		Arguments: map[string]any{"url": "https://labs.google.com/u/1/pomelli/onboarding", "account": 1},
-	})
-	if err != nil || okGoto.IsError {
-		t.Fatalf("expected /u/1/pomelli/onboarding to succeed, err=%v res=%+v", err, okGoto)
+	// Verify account overrides reach navigation and high-level workflow tools.
+	workflowCalls := []struct {
+		name string
+		args map[string]any
+		want int
+	}{
+		{"pomelli_goto", map[string]any{"url": "https://labs.google.com/u/1/pomelli/onboarding", "account": 1}, 1},
+		{"pomelli_extract_dna", map[string]any{"business_url": "https://example.com", "account": 1}, 1},
+		{"pomelli_create_campaign", map[string]any{"brief": "Launch", "account": 2}, 2},
+		{"pomelli_photoshoot", map[string]any{"prompt": "Studio", "account": 1}, 1},
+		{"pomelli_brand_book", map[string]any{"cover_index": 0, "account": 2}, 2},
+		{"pomelli_status", map[string]any{"account": 0}, 0},
 	}
-	if !drv.lastHasAccount || drv.lastAccount != 1 {
-		t.Errorf("expected account=1 forwarded via context, got has=%v acct=%d", drv.lastHasAccount, drv.lastAccount)
+	for _, wc := range workflowCalls {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: wc.name, Arguments: wc.args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: err=%v res=%+v", wc.name, err, res)
+		}
+		if !drv.lastHasAccount || drv.lastAccount != wc.want {
+			t.Errorf("%s: expected account=%d forwarded via context, got has=%v acct=%d", wc.name, wc.want, drv.lastHasAccount, drv.lastAccount)
+		}
 	}
 
 	// Verify omitted account leaves AccountFromContext false.
@@ -204,18 +242,6 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 	}
 	if drv.lastHasAccount {
 		t.Errorf("expected omitted account not to set explicit account in context")
-	}
-
-	// Verify explicit account=0 sets explicit account in context.
-	statusZero, err := cs.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "pomelli_status",
-		Arguments: map[string]any{"account": 0},
-	})
-	if err != nil || statusZero.IsError {
-		t.Fatalf("pomelli_status(account=0) failed: err=%v res=%+v", err, statusZero)
-	}
-	if !drv.lastHasAccount || drv.lastAccount != 0 {
-		t.Errorf("expected explicit account=0 in context, got has=%v acct=%d", drv.lastHasAccount, drv.lastAccount)
 	}
 }
 
@@ -233,10 +259,7 @@ func TestServerUnsafeJSOptIn(t *testing.T) {
 	for _, tool := range list.Tools {
 		if tool.Name == "pomelli_js" {
 			found = true
-			rawSchema, _ := json.Marshal(tool.InputSchema)
-			if !strings.Contains(string(rawSchema), `"account"`) {
-				t.Errorf("expected pomelli_js schema to include 'account': %s", string(rawSchema))
-			}
+			assertAccountSchemaOptionalInteger(t, tool)
 		}
 	}
 	if !found {

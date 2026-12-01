@@ -25,6 +25,31 @@ func ExtractEmailFromAriaLabel(label string) string {
 	return emailInAriaRe.FindString(label)
 }
 
+// ExtractEmailFromAriaLabels returns the first valid email found across candidate avatar aria-labels,
+// skipping non-email labels (e.g. "Google" or social handles like "@brand").
+func ExtractEmailFromAriaLabels(labels []string) string {
+	for _, label := range labels {
+		if email := ExtractEmailFromAriaLabel(label); email != "" {
+			return email
+		}
+	}
+	return ""
+}
+
+const (
+	ProfileStateExists     = "exists"
+	ProfileStateOnboarding = "onboarding"
+	ProfileStateUnknown    = "unknown"
+)
+
+// PageSignals holds structural DOM markers sampled from the live page to classify
+// Business Profile vs onboarding state without relying on arbitrary body copy.
+type PageSignals struct {
+	HasWorkspaceUI     bool `json:"has_workspace_ui"`
+	HasOnboardingInput bool `json:"has_onboarding_input"`
+	IsBusy             bool `json:"is_busy"`
+}
+
 // DefaultBusyPhrases are matched only against short visible status/progress UI elements,
 // never against arbitrary body copy or marketing briefs.
 var DefaultBusyPhrases = []string{
@@ -51,6 +76,7 @@ type StatusResult struct {
 	NeedsLogin         bool   `json:"needs_login"`
 	GeoBlocked         bool   `json:"geo_blocked"`
 	Ready              bool   `json:"ready"`
+	ProfileState       string `json:"profile_state"`
 	HasBusinessProfile bool   `json:"has_business_profile"`
 	InOnboarding       bool   `json:"in_onboarding"`
 	Screenshot         string `json:"screenshot"`
@@ -157,9 +183,45 @@ type JSResult struct {
 	Result any `json:"result"`
 }
 
+func isWorkspaceSubpath(subPath string) bool {
+	trimmed := strings.TrimRight(strings.ToLower(subPath), "/")
+	for _, prefix := range []string{
+		"/campaigns",
+		"/photoshoot",
+		"/brand-book",
+		"/business-dna",
+		"/websites",
+		"/overview",
+		"/catalog",
+		"/assets",
+	} {
+		if trimmed == prefix || strings.HasPrefix(trimmed, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWorkspaceChromeCopy(bodyLC string) bool {
+	if !strings.Contains(bodyLC, "campaigns") {
+		return false
+	}
+	return strings.Contains(bodyLC, "photoshoot") ||
+		strings.Contains(bodyLC, "brand book") ||
+		strings.Contains(bodyLC, "generate brief")
+}
+
 // EvaluateStatus computes session readiness, active account index, and onboarding/profile state
-// from URL, title, and visible body text.
+// from URL, title, and visible body text (without live DOM signals).
 func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
+	return EvaluateStatusWithSignals(pageURL, title, bodyText, PageSignals{})
+}
+
+// EvaluateStatusWithSignals computes session readiness and classifies ProfileState
+// ("exists", "onboarding", or "unknown") using URL structure, structural DOM signals,
+// and positive workspace chrome evidence — avoiding false positives from arbitrary body copy
+// or loading spinners.
+func EvaluateStatusWithSignals(pageURL, title, bodyText string, sig PageSignals) StatusResult {
 	bodyLC := strings.ToLower(bodyText)
 	parsedURL, _ := url.Parse(pageURL)
 	var host string
@@ -182,11 +244,23 @@ func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
 
 	ready := onPomelli && !isAboutPage && !needsLogin && !geoBlocked
 
-	inOnboarding := ready && (pomelliInfo.IsOnboarding ||
-		(strings.Contains(bodyLC, "enter your website") && strings.Contains(bodyLC, "business profile")) ||
-		strings.Contains(bodyLC, "build your business profile") ||
-		strings.Contains(bodyLC, "generate your business profile"))
-	hasBusinessProfile := ready && !inOnboarding && strings.TrimSpace(bodyText) != ""
+	profileState := ProfileStateUnknown
+	if ready {
+		switch {
+		case pomelliInfo.IsOnboarding:
+			profileState = ProfileStateOnboarding
+		case isWorkspaceSubpath(pomelliInfo.SubPath) || sig.HasWorkspaceUI:
+			profileState = ProfileStateExists
+		case sig.HasOnboardingInput:
+			profileState = ProfileStateOnboarding
+		case sig.IsBusy:
+			profileState = ProfileStateUnknown
+		case hasWorkspaceChromeCopy(bodyLC):
+			profileState = ProfileStateExists
+		default:
+			profileState = ProfileStateUnknown
+		}
+	}
 
 	return StatusResult{
 		Account:            pomelliInfo.Account,
@@ -196,9 +270,30 @@ func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
 		NeedsLogin:         needsLogin,
 		GeoBlocked:         geoBlocked,
 		Ready:              ready,
-		HasBusinessProfile: hasBusinessProfile,
-		InOnboarding:       inOnboarding,
+		ProfileState:       profileState,
+		HasBusinessProfile: profileState == ProfileStateExists,
+		InOnboarding:       profileState == ProfileStateOnboarding,
 	}
+}
+
+// AssertStatusAccount verifies that a Pomelli page did not redirect onto a different account
+// than requestedAccount.
+func AssertStatusAccount(st StatusResult, requestedAccount int) error {
+	if st.OnPomelli && st.Account != requestedAccount {
+		return fmt.Errorf("requested account %d but page landed on account %d (%s); verify account %d is signed in", requestedAccount, st.Account, st.URL, requestedAccount)
+	}
+	return nil
+}
+
+func assertPageAccount(p *rod.Page, requestedAccount int) error {
+	u, _, err := pageURLAndTitle(p)
+	if err != nil {
+		return err
+	}
+	if parsed, ok := ParsePomelliURL(u); ok && parsed.Account != requestedAccount {
+		return fmt.Errorf("requested account %d but page landed on account %d (%s); verify account %d is signed in", requestedAccount, parsed.Account, u, requestedAccount)
+	}
+	return nil
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -292,7 +387,28 @@ func pageAccountEmail(p *rod.Page) string {
 	if err != nil {
 		return ""
 	}
-	return ExtractEmailFromAriaLabel(v.Value.Str())
+	raw, err := json.Marshal(v.Value.Val())
+	if err != nil {
+		return ""
+	}
+	var labels []string
+	if err := json.Unmarshal(raw, &labels); err != nil {
+		return ""
+	}
+	return ExtractEmailFromAriaLabels(labels)
+}
+
+func pageSignals(p *rod.Page) PageSignals {
+	var sig PageSignals
+	if v, err := p.Eval(pageSignalsJS); err == nil {
+		if raw, err := json.Marshal(v.Value.Val()); err == nil {
+			_ = json.Unmarshal(raw, &sig)
+		}
+	}
+	if v, err := p.Eval(busyCheckJS, DefaultBusyPhrases); err == nil {
+		sig.IsBusy = v.Value.Bool()
+	}
+	return sig
 }
 
 func (c *Client) statusOnPage(p *rod.Page, account int, res *StatusResult) error {
@@ -304,7 +420,8 @@ func (c *Client) statusOnPage(p *rod.Page, account int, res *StatusResult) error
 	if err != nil {
 		return err
 	}
-	*res = EvaluateStatus(pageURL, title, body)
+	sig := pageSignals(p)
+	*res = EvaluateStatusWithSignals(pageURL, title, body, sig)
 	if !res.OnPomelli {
 		res.Account = account
 	}
@@ -399,6 +516,9 @@ func (c *Client) Goto(ctx context.Context, rawURL string) (GotoResult, error) {
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 5*time.Second)
 		if err := sleepCtx(ctx, 800*time.Millisecond); err != nil {
+			return err
+		}
+		if err := assertPageAccount(p, targetAccount); err != nil {
 			return err
 		}
 		u, _, err := pageURLAndTitle(p)
@@ -789,22 +909,27 @@ func (c *Client) ReadPage(ctx context.Context) (ReadPageResult, error) {
 	return res, err
 }
 
-// CheckCanExtractDNA verifies that the Pomelli session is ready and in onboarding (no existing Business Profile).
-func CheckCanExtractDNA(st StatusResult) error {
+// CheckCanExtractDNA verifies that the Pomelli session is on requestedAccount, ready,
+// and confirmed in onboarding (no existing Business Profile).
+func CheckCanExtractDNA(st StatusResult, requestedAccount int) error {
+	if err := AssertStatusAccount(st, requestedAccount); err != nil {
+		return err
+	}
 	if !st.Ready {
 		return errors.New("Pomelli session is not ready (sign in or check geo availability first)")
 	}
-	if st.HasBusinessProfile {
+	if st.HasBusinessProfile || st.ProfileState == ProfileStateExists {
 		return fmt.Errorf("account %d already has a Business Profile: profile exists; reset required", st.Account)
 	}
-	if !st.InOnboarding {
-		return fmt.Errorf("account %d is not on the onboarding screen (url=%s): profile exists; reset required", st.Account, st.URL)
+	if !st.InOnboarding || st.ProfileState != ProfileStateOnboarding {
+		return fmt.Errorf("account %d onboarding state could not be confirmed (profile_state=%s, url=%s); refusing to run extract_dna", st.Account, st.ProfileState, st.URL)
 	}
 	return nil
 }
 
 // ExtractDNA runs the Business DNA onboarding flow for businessURL.
-// If the account already has a Business Profile, it returns an error without mutating the page.
+// If the account already has a Business Profile (or redirected to another account, or
+// onboarding state cannot be confirmed), it returns an error without mutating the page.
 func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult, error) {
 	if strings.TrimSpace(businessURL) == "" {
 		return DNAResult{}, errors.New("business_url must not be empty")
@@ -828,11 +953,15 @@ func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult,
 		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
-		if err := CheckCanExtractDNA(st); err != nil {
+		if err := CheckCanExtractDNA(st, account); err != nil {
+			return err
+		}
+		if err := assertPageAccount(p, account); err != nil {
 			return err
 		}
 
-		if _, err := fillFirstInputOnPage(ctx, p, businessURL, "input"); err != nil {
+		const onboardingInputSel = "input[type='url'], input[placeholder*='www.' i], input[placeholder*='http' i], input[placeholder*='website' i], input[type='text'], input:not([type])"
+		if _, err := fillFirstInputOnPage(ctx, p, businessURL, onboardingInputSel); err != nil {
 			return err
 		}
 		if _, err := clickTextOnPage(ctx, p, "Continue"); err != nil {
@@ -920,6 +1049,9 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
+		if err := AssertStatusAccount(st, account); err != nil {
+			return err
+		}
 		if !st.Ready {
 			res = CampaignResult{
 				OK:     false,
@@ -931,6 +1063,9 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 		}
 
 		if err := sleepCtx(ctx, 1000*time.Millisecond); err != nil {
+			return err
+		}
+		if err := assertPageAccount(p, account); err != nil {
 			return err
 		}
 		if _, err := fillFirstInputOnPage(ctx, p, brief, ""); err != nil {

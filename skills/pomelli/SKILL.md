@@ -32,7 +32,7 @@ When Chrome is signed into multiple Google accounts, Pomelli hosts each account 
 
 1. **Check session readiness first:**
    - Call `pomelli_status` (passing `account: N` if targeting a non-default Google account).
-   - Verify `account`, `account_email`, `has_business_profile`, and `in_onboarding`.
+   - Verify `account`, `account_email`, `profile_state` (`exists`, `onboarding`, or `unknown`), `has_business_profile`, and `in_onboarding`.
    - If `ready` is `false` (`needs_login: true` or `geo_blocked: true`), **stop and notify the user** — never attempt to handle Google credentials or bypass sign-in/CAPTCHA prompts.
 2. **Ensure Business Profile exists (one-time per brand):**
    - If `in_onboarding` is `true` (and `has_business_profile` is `false`), run `pomelli_extract_dna(business_url, account=...)` with the client's website URL and wait for completion.
