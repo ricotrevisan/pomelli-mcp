@@ -7,49 +7,131 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
 	DefaultCDPURL = "http://localhost:9222"
+	PomelliHost   = "labs.google.com"
 	AppURL        = "https://labs.google.com/pomelli"
 )
 
-var allowedHosts = map[string]bool{
-	"labs.google.com": true,
-	"labs.google":     true,
+var pomelliPathRe = regexp.MustCompile(`^(?:/u/([0-9]+))?/pomelli(?:/(.*))?$`)
+
+// ParsedPomelliURL holds the validated components of a Google Labs Pomelli URL.
+type ParsedPomelliURL struct {
+	Account         int
+	ExplicitAccount bool
+	SubPath         string
+	IsAbout         bool
+	IsOnboarding    bool
 }
 
-// IsPomelliURL reports whether rawURL points to Google Labs Pomelli.
-func IsPomelliURL(rawURL string) bool {
+// PomelliURL builds a Pomelli URL for the given Google account index.
+// Account 0 uses https://labs.google.com/pomelli[/subPath]; account N > 0 uses
+// https://labs.google.com/u/N/pomelli[/subPath].
+func PomelliURL(account int, subPath string) string {
+	base := AppURL
+	if account > 0 {
+		base = fmt.Sprintf("https://%s/u/%d/pomelli", PomelliHost, account)
+	}
+	trimmed := strings.TrimLeft(strings.TrimSpace(subPath), "/")
+	if trimmed == "" {
+		return base
+	}
+	return base + "/" + trimmed
+}
+
+// DefaultAccountFromEnv reads POMELLI_ACCOUNT (non-negative integer, default 0).
+func DefaultAccountFromEnv() int {
+	v := strings.TrimSpace(os.Getenv("POMELLI_ACCOUNT"))
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func hasUnsafePathComponents(u *url.URL) bool {
+	if strings.Contains(u.Path, "\\") || strings.Contains(u.RawPath, "\\") {
+		return true
+	}
+	if u.RawPath != "" {
+		rp := strings.ToLower(u.RawPath)
+		if strings.Contains(rp, "%2f") || strings.Contains(rp, "%5c") {
+			return true
+		}
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// ParsePomelliURL validates and parses a strict https://labs.google.com/pomelli* or
+// https://labs.google.com/u/<digits>/pomelli* URL.
+func ParsePomelliURL(rawURL string) (ParsedPomelliURL, bool) {
 	if rawURL == "" {
-		return false
+		return ParsedPomelliURL{}, false
 	}
 	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
+	if err != nil || u.Opaque != "" || u.User != nil {
+		return ParsedPomelliURL{}, false
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return false
+	if strings.ToLower(u.Scheme) != "https" {
+		return ParsedPomelliURL{}, false
 	}
-	host := strings.ToLower(u.Hostname())
-	if !allowedHosts[host] {
-		return false
+	if strings.ToLower(u.Host) != PomelliHost {
+		return ParsedPomelliURL{}, false
 	}
-	return u.Path == "/pomelli" || strings.HasPrefix(u.Path, "/pomelli/")
+	if hasUnsafePathComponents(u) {
+		return ParsedPomelliURL{}, false
+	}
+	m := pomelliPathRe.FindStringSubmatch(u.Path)
+	if m == nil {
+		return ParsedPomelliURL{}, false
+	}
+
+	var parsed ParsedPomelliURL
+	if m[1] != "" {
+		acct, err := strconv.Atoi(m[1])
+		if err != nil || acct < 0 {
+			return ParsedPomelliURL{}, false
+		}
+		parsed.Account = acct
+		parsed.ExplicitAccount = true
+	}
+
+	if strings.HasSuffix(u.Path, "/pomelli") {
+		parsed.SubPath = ""
+	} else {
+		parsed.SubPath = "/" + m[2]
+	}
+
+	trimmedSub := strings.TrimRight(parsed.SubPath, "/")
+	parsed.IsAbout = trimmedSub == "/about"
+	parsed.IsOnboarding = trimmedSub == "/onboarding" || strings.HasPrefix(trimmedSub, "/onboarding/")
+	return parsed, true
 }
 
-// IsPomelliAboutURL reports whether rawURL is the logged-out /pomelli/about landing page.
+// IsPomelliURL reports whether rawURL points to Google Labs Pomelli on https://labs.google.com.
+func IsPomelliURL(rawURL string) bool {
+	_, ok := ParsePomelliURL(rawURL)
+	return ok
+}
+
+// IsPomelliAboutURL reports whether rawURL is the logged-out /pomelli/about (or /u/N/pomelli/about) landing page.
 func IsPomelliAboutURL(rawURL string) bool {
-	if !IsPomelliURL(rawURL) {
-		return false
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	return strings.TrimRight(u.Path, "/") == "/pomelli/about"
+	parsed, ok := ParsePomelliURL(rawURL)
+	return ok && parsed.IsAbout
 }
 
 // AllowAnyURLFromEnv reports whether POMELLI_ALLOW_ANY_URL is explicitly enabled.
@@ -58,26 +140,79 @@ func AllowAnyURLFromEnv() bool {
 	return v == "1" || v == "true" || v == "yes"
 }
 
-// ValidatePomelliURL ensures rawURL stays on https://labs.google(.com)/pomelli*
-// unless allowAny is true (in which case only http/https schemes are permitted).
+// ValidatePomelliURL ensures rawURL stays on https://labs.google.com/pomelli* or
+// https://labs.google.com/u/<digits>/pomelli* unless allowAny is true (in which case
+// only http/https schemes are permitted).
 func ValidatePomelliURL(rawURL string, allowAny bool) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || rawURL == "" {
 		return "", fmt.Errorf("invalid URL %q", rawURL)
 	}
 	if allowAny {
-		if u.Scheme != "http" && u.Scheme != "https" {
+		scheme := strings.ToLower(u.Scheme)
+		if (scheme != "http" && scheme != "https") || u.Host == "" {
 			return "", fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 		}
 		return rawURL, nil
 	}
-	if u.Scheme != "https" || !IsPomelliURL(rawURL) {
+	if !IsPomelliURL(rawURL) {
 		return "", fmt.Errorf(
-			"refusing to navigate outside https://labs.google.com/pomelli: %q (set POMELLI_ALLOW_ANY_URL=1 to override)",
+			"refusing to navigate outside https://labs.google.com/pomelli or https://labs.google.com/u/<N>/pomelli: %q (set POMELLI_ALLOW_ANY_URL=1 to override)",
 			rawURL,
 		)
 	}
 	return rawURL, nil
+}
+
+// RewritePomelliURLForAccount rewrites a validated Pomelli URL to target the requested account index
+// while preserving subpath, query string, and fragment.
+func RewritePomelliURLForAccount(rawURL string, account int) (string, error) {
+	if account < 0 {
+		return "", fmt.Errorf("invalid account index %d: must be >= 0", account)
+	}
+	parsed, ok := ParsePomelliURL(rawURL)
+	if !ok {
+		return "", fmt.Errorf("not a Pomelli URL: %q", rawURL)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", err
+	}
+	newPath := "/pomelli"
+	if account > 0 {
+		newPath = fmt.Sprintf("/u/%d/pomelli", account)
+	}
+	if parsed.SubPath != "" {
+		newPath += parsed.SubPath
+	}
+	u.Path = newPath
+	u.RawPath = ""
+	return u.String(), nil
+}
+
+// SelectTabForAccount chooses the best Chrome tab index from urls for the requested Google account.
+//   - /pomelli* and /u/0/pomelli* both map to account 0.
+//   - /u/N/pomelli* maps to account N.
+//   - Prefers a non-about Pomelli tab already on the requested account.
+//   - Falls back to an about Pomelli tab on the requested account.
+//   - Never selects a tab belonging to a different account.
+//   - Returns -1 if no tab matches the requested account.
+func SelectTabForAccount(urls []string, account int) int {
+	aboutIdx := -1
+	for i, rawURL := range urls {
+		parsed, ok := ParsePomelliURL(rawURL)
+		if !ok || parsed.Account != account {
+			continue
+		}
+		if parsed.IsAbout {
+			if aboutIdx == -1 {
+				aboutIdx = i
+			}
+			continue
+		}
+		return i
+	}
+	return aboutIdx
 }
 
 // ResolveCDPWSURL converts an HTTP CDP base URL (e.g. http://localhost:9222)

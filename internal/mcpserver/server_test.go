@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,22 +12,37 @@ import (
 	"github.com/ricotrevisan/pomelli-mcp/internal/driver"
 )
 
-type fakeDriver struct{}
+type fakeDriver struct {
+	lastAccount    int
+	lastHasAccount bool
+}
 
-func (fakeDriver) Status(context.Context) (driver.StatusResult, error) {
+func (f *fakeDriver) record(ctx context.Context) int {
+	acct, ok := driver.AccountFromContext(ctx)
+	f.lastAccount = acct
+	f.lastHasAccount = ok
+	return acct
+}
+
+func (f *fakeDriver) Status(ctx context.Context) (driver.StatusResult, error) {
+	acct := f.record(ctx)
 	return driver.StatusResult{
-		URL:       "https://labs.google.com/pomelli/onboarding",
-		Title:     "Pomelli",
-		OnPomelli: true,
-		Ready:     true,
+		Account:      acct,
+		URL:          driver.PomelliURL(acct, "onboarding"),
+		Title:        "Pomelli",
+		OnPomelli:    true,
+		Ready:        true,
+		InOnboarding: true,
 	}, nil
 }
 
-func (fakeDriver) Snapshot(context.Context) (driver.SnapshotResult, error) {
-	return driver.SnapshotResult{URL: "https://labs.google.com/pomelli/onboarding", Title: "Pomelli"}, nil
+func (f *fakeDriver) Snapshot(ctx context.Context) (driver.SnapshotResult, error) {
+	acct := f.record(ctx)
+	return driver.SnapshotResult{URL: driver.PomelliURL(acct, "onboarding"), Title: "Pomelli"}, nil
 }
 
-func (fakeDriver) Goto(_ context.Context, rawURL string) (driver.GotoResult, error) {
+func (f *fakeDriver) Goto(ctx context.Context, rawURL string) (driver.GotoResult, error) {
+	f.record(ctx)
 	safe, err := driver.ValidatePomelliURL(rawURL, false)
 	if err != nil {
 		return driver.GotoResult{}, err
@@ -34,62 +50,74 @@ func (fakeDriver) Goto(_ context.Context, rawURL string) (driver.GotoResult, err
 	return driver.GotoResult{URL: safe}, nil
 }
 
-func (fakeDriver) ClickText(_ context.Context, text string) (driver.ClickResult, error) {
+func (f *fakeDriver) ClickText(ctx context.Context, text string) (driver.ClickResult, error) {
+	f.record(ctx)
 	return driver.ClickResult{Clicked: text, Matches: 1, Via: "interactive-text"}, nil
 }
 
-func (fakeDriver) UploadVia(_ context.Context, clickTarget, filePath string) (driver.UploadResult, error) {
+func (f *fakeDriver) UploadVia(ctx context.Context, clickTarget, filePath string) (driver.UploadResult, error) {
+	f.record(ctx)
 	if strings.Contains(filePath, "missing") {
 		return driver.UploadResult{}, errors.New("upload file not found: " + filePath)
 	}
 	return driver.UploadResult{Uploaded: filePath, Via: clickTarget}, nil
 }
 
-func (fakeDriver) FillFirstInput(_ context.Context, value, _ string) (driver.FillResult, error) {
+func (f *fakeDriver) FillFirstInput(ctx context.Context, value, _ string) (driver.FillResult, error) {
+	f.record(ctx)
 	return driver.FillResult{Filled: value, Mode: "native-setter"}, nil
 }
 
-func (fakeDriver) PressKey(_ context.Context, keySpec string) (driver.PressResult, error) {
+func (f *fakeDriver) PressKey(ctx context.Context, keySpec string) (driver.PressResult, error) {
+	f.record(ctx)
 	return driver.PressResult{Pressed: keySpec}, nil
 }
 
-func (fakeDriver) ExtractDNA(_ context.Context, businessURL string) (driver.DNAResult, error) {
+func (f *fakeDriver) ExtractDNA(ctx context.Context, businessURL string) (driver.DNAResult, error) {
+	f.record(ctx)
 	return driver.DNAResult{Done: true, URL: businessURL}, nil
 }
 
-func (fakeDriver) CreateCampaign(_ context.Context, brief, _ string) (driver.CampaignResult, error) {
-	return driver.CampaignResult{OK: true, CampaignReached: true, URL: "https://labs.google.com/pomelli/campaigns/1", Body: brief}, nil
+func (f *fakeDriver) CreateCampaign(ctx context.Context, brief, _ string) (driver.CampaignResult, error) {
+	acct := f.record(ctx)
+	return driver.CampaignResult{OK: true, CampaignReached: true, URL: driver.PomelliURL(acct, "campaigns/1"), Body: brief}, nil
 }
 
-func (fakeDriver) CreatePhotoshoot(_ context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error) {
-	return driver.PhotoshootResult{OK: true, Mode: "prompt", AspectRatio: opts.AspectRatio, URL: driver.PhotoshootURL}, nil
+func (f *fakeDriver) CreatePhotoshoot(ctx context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error) {
+	acct := f.record(ctx)
+	return driver.PhotoshootResult{OK: true, Mode: "prompt", AspectRatio: opts.AspectRatio, URL: driver.PomelliURL(acct, "photoshoot")}, nil
 }
 
-func (fakeDriver) CreateBrandBook(_ context.Context, _ driver.BrandBookOptions) (driver.BrandBookResult, error) {
-	return driver.BrandBookResult{OK: true, URL: driver.BrandBookURL}, nil
+func (f *fakeDriver) CreateBrandBook(ctx context.Context, _ driver.BrandBookOptions) (driver.BrandBookResult, error) {
+	acct := f.record(ctx)
+	return driver.BrandBookResult{OK: true, URL: driver.PomelliURL(acct, "brand-book")}, nil
 }
 
-func (fakeDriver) WaitIdle(_ context.Context, _ time.Duration) (driver.WaitResult, error) {
+func (f *fakeDriver) WaitIdle(ctx context.Context, _ time.Duration) (driver.WaitResult, error) {
+	f.record(ctx)
 	return driver.WaitResult{Idle: true}, nil
 }
 
-func (fakeDriver) ReadPage(context.Context) (driver.ReadPageResult, error) {
-	return driver.ReadPageResult{URL: "https://labs.google.com/pomelli/onboarding", Body: "hello"}, nil
+func (f *fakeDriver) ReadPage(ctx context.Context) (driver.ReadPageResult, error) {
+	acct := f.record(ctx)
+	return driver.ReadPageResult{URL: driver.PomelliURL(acct, "onboarding"), Body: "hello"}, nil
 }
 
-func (fakeDriver) DownloadImages(_ context.Context, _ string, _ int) (driver.DownloadResult, error) {
+func (f *fakeDriver) DownloadImages(ctx context.Context, _ string, _ int) (driver.DownloadResult, error) {
+	f.record(ctx)
 	return driver.DownloadResult{Count: 0, Files: []string{}, Errors: []string{}}, nil
 }
 
-func (fakeDriver) EvalJS(_ context.Context, expr string) (driver.JSResult, error) {
+func (f *fakeDriver) EvalJS(ctx context.Context, expr string) (driver.JSResult, error) {
+	f.record(ctx)
 	return driver.JSResult{Result: expr}, nil
 }
 
-func connectInMemory(t *testing.T, opts Options) (*mcp.ClientSession, func()) {
+func connectInMemory(t *testing.T, drv *fakeDriver, opts Options) (*mcp.ClientSession, func()) {
 	t.Helper()
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
-	srv := New(fakeDriver{}, opts)
+	srv := New(drv, opts)
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatalf("server connect: %v", err)
@@ -108,7 +136,8 @@ func connectInMemory(t *testing.T, opts Options) (*mcp.ClientSession, func()) {
 
 func TestServerToolListAndSecurityGates(t *testing.T) {
 	ctx := context.Background()
-	cs, cleanup := connectInMemory(t, Options{EnableUnsafeJS: false})
+	drv := &fakeDriver{}
+	cs, cleanup := connectInMemory(t, drv, Options{EnableUnsafeJS: false})
 	defer cleanup()
 
 	list, err := cs.ListTools(ctx, nil)
@@ -118,6 +147,13 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 	names := make(map[string]bool)
 	for _, tool := range list.Tools {
 		names[tool.Name] = true
+		rawSchema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatalf("marshal schema for %s: %v", tool.Name, err)
+		}
+		if !strings.Contains(string(rawSchema), `"account"`) {
+			t.Errorf("expected tool %s schema to expose optional 'account' argument: %s", tool.Name, string(rawSchema))
+		}
 	}
 	if !names["pomelli_upload"] || !names["pomelli_photoshoot"] || !names["pomelli_brand_book"] {
 		t.Errorf("expected pomelli_upload, pomelli_photoshoot, and pomelli_brand_book tools to be registered: %v", names)
@@ -126,32 +162,67 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 		t.Errorf("expected pomelli_js to be disabled by default")
 	}
 
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "pomelli_goto",
-		Arguments: map[string]any{"url": "https://mail.google.com"},
-	})
-	if err != nil {
-		t.Fatalf("CallTool transport error: %v", err)
-	}
-	if !res.IsError {
-		t.Fatalf("expected IsError=true for blocked URL, got %+v", res)
-	}
-	if len(res.Content) == 0 {
-		t.Fatalf("expected error message content")
-	}
-	if tc, ok := res.Content[0].(*mcp.TextContent); !ok || !strings.Contains(tc.Text, "refusing to navigate") {
-		t.Fatalf("unexpected error text: %+v", res.Content[0])
+	for _, blocked := range []string{
+		"https://mail.google.com",
+		"https://labs.google.com.evil.com/pomelli",
+		"https://labs.google.com/u/x/pomelli",
+	} {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{
+			Name:      "pomelli_goto",
+			Arguments: map[string]any{"url": blocked},
+		})
+		if err != nil {
+			t.Fatalf("CallTool transport error: %v", err)
+		}
+		if !res.IsError {
+			t.Fatalf("expected IsError=true for blocked URL %q, got %+v", blocked, res)
+		}
+		if len(res.Content) == 0 {
+			t.Fatalf("expected error message content")
+		}
+		if tc, ok := res.Content[0].(*mcp.TextContent); !ok || !strings.Contains(tc.Text, "refusing to navigate") {
+			t.Fatalf("unexpected error text for %q: %+v", blocked, res.Content[0])
+		}
 	}
 
+	// Verify /u/1/pomelli/onboarding is accepted.
+	okGoto, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "pomelli_goto",
+		Arguments: map[string]any{"url": "https://labs.google.com/u/1/pomelli/onboarding", "account": 1},
+	})
+	if err != nil || okGoto.IsError {
+		t.Fatalf("expected /u/1/pomelli/onboarding to succeed, err=%v res=%+v", err, okGoto)
+	}
+	if !drv.lastHasAccount || drv.lastAccount != 1 {
+		t.Errorf("expected account=1 forwarded via context, got has=%v acct=%d", drv.lastHasAccount, drv.lastAccount)
+	}
+
+	// Verify omitted account leaves AccountFromContext false.
 	statusRes, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "pomelli_status"})
 	if err != nil || statusRes.IsError {
 		t.Fatalf("pomelli_status failed: err=%v res=%+v", err, statusRes)
+	}
+	if drv.lastHasAccount {
+		t.Errorf("expected omitted account not to set explicit account in context")
+	}
+
+	// Verify explicit account=0 sets explicit account in context.
+	statusZero, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "pomelli_status",
+		Arguments: map[string]any{"account": 0},
+	})
+	if err != nil || statusZero.IsError {
+		t.Fatalf("pomelli_status(account=0) failed: err=%v res=%+v", err, statusZero)
+	}
+	if !drv.lastHasAccount || drv.lastAccount != 0 {
+		t.Errorf("expected explicit account=0 in context, got has=%v acct=%d", drv.lastHasAccount, drv.lastAccount)
 	}
 }
 
 func TestServerUnsafeJSOptIn(t *testing.T) {
 	ctx := context.Background()
-	cs, cleanup := connectInMemory(t, Options{EnableUnsafeJS: true})
+	drv := &fakeDriver{}
+	cs, cleanup := connectInMemory(t, drv, Options{EnableUnsafeJS: true})
 	defer cleanup()
 
 	list, err := cs.ListTools(ctx, nil)
@@ -162,6 +233,10 @@ func TestServerUnsafeJSOptIn(t *testing.T) {
 	for _, tool := range list.Tools {
 		if tool.Name == "pomelli_js" {
 			found = true
+			rawSchema, _ := json.Marshal(tool.InputSchema)
+			if !strings.Contains(string(rawSchema), `"account"`) {
+				t.Errorf("expected pomelli_js schema to include 'account': %s", string(rawSchema))
+			}
 		}
 	}
 	if !found {

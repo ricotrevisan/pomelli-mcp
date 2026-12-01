@@ -65,122 +65,152 @@ func main() {
 func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) (any, error) {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
+	accountFlag := fs.Int("account", 0, "optional Google account index (0 for /pomelli, N>0 for /u/N/pomelli; overrides POMELLI_ACCOUNT)")
+
+	parse := func() (context.Context, error) {
+		if err := fs.Parse(args); err != nil {
+			return ctx, err
+		}
+		accountSet := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "account" {
+				accountSet = true
+			}
+		})
+		if accountSet {
+			return driver.WithAccount(ctx, *accountFlag), nil
+		}
+		return ctx, nil
+	}
 
 	switch cmd {
 	case "status":
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.Status(ctx)
+		return drv.Status(cctx)
 
 	case "snapshot":
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.Snapshot(ctx)
+		return drv.Snapshot(cctx)
 
 	case "shot":
 		tag := fs.String("tag", "shot", "screenshot filename prefix")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.Shot(ctx, *tag)
+		return drv.Shot(cctx, *tag)
 
 	case "goto":
 		rawURL := fs.String("url", "", "Pomelli URL to navigate to (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *rawURL == "" {
 			return nil, fmt.Errorf("--url is required")
 		}
-		return drv.Goto(ctx, *rawURL)
+		return drv.Goto(cctx, *rawURL)
 
 	case "click":
 		text := fs.String("text", "", "visible text or aria-label to click (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *text == "" {
 			return nil, fmt.Errorf("--text is required")
 		}
-		return drv.ClickText(ctx, *text)
+		return drv.ClickText(cctx, *text)
 
 	case "upload":
 		text := fs.String("text", "", "visible upload button text (required)")
 		filePath := fs.String("file", "", "local file path to upload (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *text == "" || *filePath == "" {
 			return nil, fmt.Errorf("--text and --file are required")
 		}
-		return drv.UploadVia(ctx, *text, *filePath)
+		return drv.UploadVia(cctx, *text, *filePath)
 
 	case "fill":
 		value := fs.String("value", "", "value to fill (required)")
 		sel := fs.String("sel", "", "optional CSS selector")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *value == "" {
 			return nil, fmt.Errorf("--value is required")
 		}
-		return drv.FillFirstInput(ctx, *value, *sel)
+		return drv.FillFirstInput(cctx, *value, *sel)
 
 	case "type":
 		text := fs.String("text", "", "text to type (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *text == "" {
 			return nil, fmt.Errorf("--text is required")
 		}
-		return drv.TypeText(ctx, *text)
+		return drv.TypeText(cctx, *text)
 
 	case "key":
 		text := fs.String("text", "", "key or chord to press, e.g. Enter, Meta+a (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *text == "" {
 			return nil, fmt.Errorf("--text is required")
 		}
-		return drv.PressKey(ctx, *text)
+		return drv.PressKey(cctx, *text)
 
 	case "read":
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.ReadPage(ctx)
+		return drv.ReadPage(cctx)
 
 	case "wait":
 		timeout := fs.Int("timeout", 300, "timeout in seconds")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.WaitIdle(ctx, time.Duration(*timeout)*time.Second)
+		return drv.WaitIdle(cctx, time.Duration(*timeout)*time.Second)
 
 	case "dna":
 		rawURL := fs.String("url", "", "business website URL (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *rawURL == "" {
 			return nil, fmt.Errorf("--url is required")
 		}
-		return drv.ExtractDNA(ctx, *rawURL)
+		return drv.ExtractDNA(cctx, *rawURL)
 
 	case "campaign":
 		brief := fs.String("brief", "", "campaign brief text (required)")
 		aspect := fs.String("aspect", "", "optional aspect ratio: story, square, or feed")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *brief == "" {
 			return nil, fmt.Errorf("--brief is required")
 		}
-		return drv.CreateCampaign(ctx, *brief, *aspect)
+		return drv.CreateCampaign(cctx, *brief, *aspect)
 
 	case "photoshoot":
 		prompt := fs.String("prompt", "", "text prompt for 'Generate or edit an image'")
@@ -189,10 +219,11 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 		aspect := fs.String("aspect", "", "optional aspect ratio: story, square, or feed")
 		outDir := fs.String("out", "", "optional directory to download generated images")
 		timeout := fs.Int("timeout", 300, "timeout in seconds")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.CreatePhotoshoot(ctx, driver.PhotoshootOptions{
+		return drv.CreatePhotoshoot(cctx, driver.PhotoshootOptions{
 			Prompt:      *prompt,
 			ImagePath:   *imagePath,
 			AssetIndex:  *assetIndex,
@@ -204,10 +235,11 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 	case "brand-book":
 		coverIndex := fs.Int("cover", 0, "0-based cover index in Brand Book wizard")
 		timeout := fs.Int("timeout", 300, "timeout in seconds")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.CreateBrandBook(ctx, driver.BrandBookOptions{
+		return drv.CreateBrandBook(cctx, driver.BrandBookOptions{
 			CoverIndex: *coverIndex,
 			Timeout:    time.Duration(*timeout) * time.Second,
 		})
@@ -215,20 +247,22 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 	case "download":
 		outDir := fs.String("out", "downloads", "output directory")
 		minPx := fs.Int("min-px", 200, "minimum width/height in pixels")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
-		return drv.DownloadImages(ctx, *outDir, *minPx)
+		return drv.DownloadImages(cctx, *outDir, *minPx)
 
 	case "js":
 		expr := fs.String("expr", "", "JS expression to evaluate (required)")
-		if err := fs.Parse(args); err != nil {
+		cctx, err := parse()
+		if err != nil {
 			return nil, err
 		}
 		if *expr == "" {
 			return nil, fmt.Errorf("--expr is required")
 		}
-		return drv.EvalJS(ctx, *expr)
+		return drv.EvalJS(cctx, *expr)
 
 	default:
 		printUsage()
@@ -244,8 +278,11 @@ Usage:
   pomelli-mcp serve                  Run as an MCP stdio server
   pomelli-mcp <command> [flags]      Run a one-shot CLI command
 
+Common CLI Flag (all commands):
+  --account <N>                      Google account index (0=/pomelli, N>0=/u/N/pomelli; overrides POMELLI_ACCOUNT)
+
 CLI Commands:
-  status                             Session state (logged in, geo, ready)
+  status                             Session state (account, email, logged in, geo, ready, profile/onboarding)
   snapshot                           Dump visible UI elements, cards, headings + screenshot
   shot [--tag name]                  Take a screenshot
   goto --url <url>                   Navigate to a Pomelli URL
@@ -256,7 +293,7 @@ CLI Commands:
   key --text "<key>"                 Press key or chord (Enter, Escape, Meta+a...)
   read                               Read visible page text (up to 12,000 chars)
   wait [--timeout 300]               Wait for UI progress indicators to settle
-  dna --url <business-url>           Extract Business DNA from website URL
+  dna --url <business-url>           Extract Business DNA from website URL (onboarding only)
   campaign --brief "<brief>" [--aspect square] Create a campaign from a brief
   photoshoot --prompt "<p>" [--aspect square] [--out dir] Run Photoshoot (prompt or --image/--asset-index)
   brand-book [--cover 0]             Open or generate the Brand Book
@@ -265,8 +302,9 @@ CLI Commands:
 
 Environment:
   POMELLI_CDP_URL                    CDP endpoint (default: http://localhost:9222)
+  POMELLI_ACCOUNT                    Default Google account index (default: 0)
   POMELLI_DEBUG_DIR                  Screenshot directory (default: ./.debug)
-  POMELLI_ALLOW_ANY_URL              Set to 1 to allow goto outside labs.google.com/pomelli
+  POMELLI_ALLOW_ANY_URL              Set to 1 to allow goto outside labs.google.com/(u/<N>/)?pomelli
   POMELLI_ENABLE_UNSAFE_JS           Set to 1 to expose pomelli_js in MCP mode
 `, version)
 }

@@ -189,16 +189,20 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 		timeout = 300 * time.Second
 	}
 
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return PhotoshootResult{}, err
+	}
 	var res PhotoshootResult
-	err = c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(PhotoshootURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "photoshoot")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
-		if err := c.statusOnPage(p, &st); err != nil {
+		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
 		if !st.Ready {
@@ -371,16 +375,20 @@ func (c *Client) CreateBrandBook(ctx context.Context, opts BrandBookOptions) (Br
 	if timeout <= 0 {
 		timeout = 300 * time.Second
 	}
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return BrandBookResult{}, err
+	}
 	var res BrandBookResult
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(BrandBookURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "brand-book")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
-		if err := c.statusOnPage(p, &st); err != nil {
+		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
 		if !st.Ready {

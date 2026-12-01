@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -16,6 +17,13 @@ import (
 	"github.com/go-rod/rod/lib/input"
 	"github.com/go-rod/rod/lib/proto"
 )
+
+var emailInAriaRe = regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`)
+
+// ExtractEmailFromAriaLabel extracts the first email address found in a Google account avatar aria-label.
+func ExtractEmailFromAriaLabel(label string) string {
+	return emailInAriaRe.FindString(label)
+}
 
 // DefaultBusyPhrases are matched only against short visible status/progress UI elements,
 // never against arbitrary body copy or marketing briefs.
@@ -35,13 +43,17 @@ var DefaultBusyPhrases = []string{
 
 // StatusResult describes the current Pomelli browser session state.
 type StatusResult struct {
-	URL        string `json:"url"`
-	Title      string `json:"title"`
-	OnPomelli  bool   `json:"on_pomelli"`
-	NeedsLogin bool   `json:"needs_login"`
-	GeoBlocked bool   `json:"geo_blocked"`
-	Ready      bool   `json:"ready"`
-	Screenshot string `json:"screenshot"`
+	Account            int    `json:"account"`
+	AccountEmail       string `json:"account_email,omitempty"`
+	URL                string `json:"url"`
+	Title              string `json:"title"`
+	OnPomelli          bool   `json:"on_pomelli"`
+	NeedsLogin         bool   `json:"needs_login"`
+	GeoBlocked         bool   `json:"geo_blocked"`
+	Ready              bool   `json:"ready"`
+	HasBusinessProfile bool   `json:"has_business_profile"`
+	InOnboarding       bool   `json:"in_onboarding"`
+	Screenshot         string `json:"screenshot"`
 }
 
 // UIElement represents a visible interactive element or heading from Snapshot.
@@ -145,19 +157,19 @@ type JSResult struct {
 	Result any `json:"result"`
 }
 
-// EvaluateStatus computes session readiness from URL, title, and visible body text.
+// EvaluateStatus computes session readiness, active account index, and onboarding/profile state
+// from URL, title, and visible body text.
 func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
 	bodyLC := strings.ToLower(bodyText)
-	parsed, _ := url.Parse(pageURL)
-	var host, path string
-	if parsed != nil {
-		host = strings.ToLower(parsed.Hostname())
-		path = strings.TrimRight(parsed.Path, "/")
+	parsedURL, _ := url.Parse(pageURL)
+	var host string
+	if parsedURL != nil {
+		host = strings.ToLower(parsedURL.Hostname())
 	}
 
-	onPomelli := IsPomelliURL(pageURL)
+	pomelliInfo, onPomelli := ParsePomelliURL(pageURL)
 	isLoginHost := host == "accounts.google.com"
-	isAboutPage := onPomelli && path == "/pomelli/about"
+	isAboutPage := onPomelli && pomelliInfo.IsAbout
 
 	needsLogin := isLoginHost || isAboutPage ||
 		strings.Contains(bodyLC, "sign in") ||
@@ -169,13 +181,23 @@ func EvaluateStatus(pageURL, title, bodyText string) StatusResult {
 		strings.Contains(bodyLC, "not yet available")
 
 	ready := onPomelli && !isAboutPage && !needsLogin && !geoBlocked
+
+	inOnboarding := ready && (pomelliInfo.IsOnboarding ||
+		(strings.Contains(bodyLC, "enter your website") && strings.Contains(bodyLC, "business profile")) ||
+		strings.Contains(bodyLC, "build your business profile") ||
+		strings.Contains(bodyLC, "generate your business profile"))
+	hasBusinessProfile := ready && !inOnboarding && strings.TrimSpace(bodyText) != ""
+
 	return StatusResult{
-		URL:        pageURL,
-		Title:      title,
-		OnPomelli:  onPomelli,
-		NeedsLogin: needsLogin,
-		GeoBlocked: geoBlocked,
-		Ready:      ready,
+		Account:            pomelliInfo.Account,
+		URL:                pageURL,
+		Title:              title,
+		OnPomelli:          onPomelli,
+		NeedsLogin:         needsLogin,
+		GeoBlocked:         geoBlocked,
+		Ready:              ready,
+		HasBusinessProfile: hasBusinessProfile,
+		InOnboarding:       inOnboarding,
 	}
 }
 
@@ -247,19 +269,33 @@ func (c *Client) Shot(ctx context.Context, tag string) (ShotResult, error) {
 	return res, err
 }
 
-// Status reports whether the Pomelli session is logged in, geo-available, and ready.
+// Status reports whether the Pomelli session is logged in, geo-available, and ready,
+// along with the active account index, signed-in email (if readable), and Business Profile / onboarding state.
 func (c *Client) Status(ctx context.Context) (StatusResult, error) {
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return StatusResult{}, err
+	}
 	var res StatusResult
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		if err := sleepCtx(ctx, 1200*time.Millisecond); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		waitForHydration(ctx, p, 5*time.Second)
+		if err := sleepCtx(ctx, 800*time.Millisecond); err != nil {
 			return err
 		}
-		return c.statusOnPage(p, &res)
+		return c.statusOnPage(p, account, &res)
 	})
 	return res, err
 }
 
-func (c *Client) statusOnPage(p *rod.Page, res *StatusResult) error {
+func pageAccountEmail(p *rod.Page) string {
+	v, err := p.Eval(accountAvatarAriaJS)
+	if err != nil {
+		return ""
+	}
+	return ExtractEmailFromAriaLabel(v.Value.Str())
+}
+
+func (c *Client) statusOnPage(p *rod.Page, account int, res *StatusResult) error {
 	pageURL, title, err := pageURLAndTitle(p)
 	if err != nil {
 		return err
@@ -269,6 +305,10 @@ func (c *Client) statusOnPage(p *rod.Page, res *StatusResult) error {
 		return err
 	}
 	*res = EvaluateStatus(pageURL, title, body)
+	if !res.OnPomelli {
+		res.Account = account
+	}
+	res.AccountEmail = pageAccountEmail(p)
 	shotPath, err := c.shotPage(p, "status")
 	if err != nil {
 		return err
@@ -302,16 +342,59 @@ func (c *Client) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	return res, err
 }
 
-// Goto navigates the Pomelli tab to rawURL after validating it against the Pomelli allowlist.
+// ResolveGotoTarget determines the target Google account index and navigation URL for Goto.
+//   - If rawURL has an explicit /u/N/ prefix, that account is targeted unless an explicit
+//     per-call account conflicts with it (which returns an error).
+//   - If rawURL is a /pomelli* URL without /u/N/ and the effective account is N > 0, the URL
+//     is rewritten to /u/N/pomelli* so account N's tab never lands on account 0.
+func ResolveGotoTarget(rawURL string, defaultAccount, explicitAccount int, hasExplicitAccount bool) (int, string, error) {
+	if hasExplicitAccount && explicitAccount < 0 {
+		return 0, "", fmt.Errorf("invalid account index %d: must be >= 0", explicitAccount)
+	}
+	if !hasExplicitAccount && defaultAccount < 0 {
+		return 0, "", fmt.Errorf("invalid default account index %d: must be >= 0", defaultAccount)
+	}
+	effectiveAccount := defaultAccount
+	if hasExplicitAccount {
+		effectiveAccount = explicitAccount
+	}
+
+	parsed, isPomelli := ParsePomelliURL(rawURL)
+	if !isPomelli {
+		return effectiveAccount, rawURL, nil
+	}
+	if parsed.ExplicitAccount {
+		if hasExplicitAccount && explicitAccount != parsed.Account {
+			return 0, "", fmt.Errorf("account %d conflicts with URL account /u/%d/ in %q", explicitAccount, parsed.Account, rawURL)
+		}
+		return parsed.Account, rawURL, nil
+	}
+	if effectiveAccount == 0 {
+		return 0, rawURL, nil
+	}
+	rewritten, err := RewritePomelliURLForAccount(rawURL, effectiveAccount)
+	if err != nil {
+		return 0, "", err
+	}
+	return effectiveAccount, rewritten, nil
+}
+
+// Goto navigates the Pomelli tab for the target account to rawURL after validating it against the Pomelli allowlist.
 func (c *Client) Goto(ctx context.Context, rawURL string) (GotoResult, error) {
 	safeURL, err := ValidatePomelliURL(rawURL, c.cfg.AllowAnyURL)
 	if err != nil {
 		return GotoResult{}, err
 	}
+	explicitAcct, hasExplicit := AccountFromContext(ctx)
+	targetAccount, targetURL, err := ResolveGotoTarget(safeURL, c.cfg.Account, explicitAcct, hasExplicit)
+	if err != nil {
+		return GotoResult{}, err
+	}
+
 	var res GotoResult
-	err = c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(safeURL); err != nil {
-			return fmt.Errorf("navigate to %s: %w", safeURL, err)
+	err = c.withAccountPage(ctx, targetAccount, func(p *rod.Page) error {
+		if err := p.Navigate(targetURL); err != nil {
+			return fmt.Errorf("navigate to %s: %w", targetURL, err)
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 5*time.Second)
@@ -706,21 +789,50 @@ func (c *Client) ReadPage(ctx context.Context) (ReadPageResult, error) {
 	return res, err
 }
 
-// ExtractDNA runs the Business DNA flow for businessURL.
+// CheckCanExtractDNA verifies that the Pomelli session is ready and in onboarding (no existing Business Profile).
+func CheckCanExtractDNA(st StatusResult) error {
+	if !st.Ready {
+		return errors.New("Pomelli session is not ready (sign in or check geo availability first)")
+	}
+	if st.HasBusinessProfile {
+		return fmt.Errorf("account %d already has a Business Profile: profile exists; reset required", st.Account)
+	}
+	if !st.InOnboarding {
+		return fmt.Errorf("account %d is not on the onboarding screen (url=%s): profile exists; reset required", st.Account, st.URL)
+	}
+	return nil
+}
+
+// ExtractDNA runs the Business DNA onboarding flow for businessURL.
+// If the account already has a Business Profile, it returns an error without mutating the page.
 func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult, error) {
 	if strings.TrimSpace(businessURL) == "" {
 		return DNAResult{}, errors.New("business_url must not be empty")
 	}
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return DNAResult{}, err
+	}
 	var res DNAResult
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(AppURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
-		if err := sleepCtx(ctx, 2500*time.Millisecond); err != nil {
+		waitForHydration(ctx, p, 8*time.Second)
+		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
 			return err
 		}
-		if _, err := fillFirstInputOnPage(ctx, p, businessURL, ""); err != nil {
+
+		var st StatusResult
+		if err := c.statusOnPage(p, account, &st); err != nil {
+			return err
+		}
+		if err := CheckCanExtractDNA(st); err != nil {
+			return err
+		}
+
+		if _, err := fillFirstInputOnPage(ctx, p, businessURL, "input"); err != nil {
 			return err
 		}
 		if _, err := clickTextOnPage(ctx, p, "Continue"); err != nil {
@@ -792,16 +904,20 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 	if err != nil {
 		return CampaignResult{}, err
 	}
+	account, err := c.resolveAccount(ctx)
+	if err != nil {
+		return CampaignResult{}, err
+	}
 	var res CampaignResult
-	err = c.withPage(ctx, func(p *rod.Page) error {
-		if err := p.Navigate(CampaignsURL); err != nil {
+	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
+		if err := p.Navigate(PomelliURL(account, "campaigns")); err != nil {
 			return err
 		}
 		_ = p.WaitLoad()
 		waitForHydration(ctx, p, 8*time.Second)
 
 		var st StatusResult
-		if err := c.statusOnPage(p, &st); err != nil {
+		if err := c.statusOnPage(p, account, &st); err != nil {
 			return err
 		}
 		if !st.Ready {

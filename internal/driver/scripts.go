@@ -204,6 +204,23 @@ const listImagesJS = `(minPx) => Array.from(document.images)
   .filter(i => i.naturalWidth >= minPx && i.naturalHeight >= minPx)
   .map(i => i.currentSrc || i.src)`
 
+const accountAvatarAriaJS = `() => {
+  const selectors = [
+    'a[role="button"][aria-label*="@"]',
+    'a[aria-label*="@"]',
+    'button[aria-label*="@"]',
+    '[role="button"][aria-label*="@"]',
+    '[aria-label*="@"]'
+  ];
+  for (const sel of selectors) {
+    for (const el of document.querySelectorAll(sel)) {
+      const label = (el.getAttribute('aria-label') || '').trim();
+      if (label.includes('@')) return label;
+    }
+  }
+  return '';
+}`
+
 const fetchInPageJS = `async (url) => {
   const resp = await fetch(url, { credentials: 'include' });
   if (!resp.ok) {

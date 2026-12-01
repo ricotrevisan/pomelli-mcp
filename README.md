@@ -13,7 +13,8 @@ your MCP client ──► pomelli-mcp (Go binary) ──► CDP ws://localhost:9
 - **Zero runtime dependencies:** One compiled binary (`pomelli-mcp`) serves both MCP stdio and CLI subcommands.
 - **Persistent CDP session + mutex locking:** Reuses one WebSocket session across MCP tool calls so Pomelli's dropdowns/modals stay open, and serializes concurrent MCP requests.
 - **Protocol-level file chooser interception:** Enables `Page.setInterceptFileChooserDialog` on attach and exposes `pomelli_upload`, preventing native OS file dialogs from deadlocking Chrome.
-- **Security hardening:** `pomelli_goto` is restricted to `https://labs.google.com/pomelli*` (`POMELLI_ALLOW_ANY_URL=1` to override) and `pomelli_js` is disabled by default (`POMELLI_ENABLE_UNSAFE_JS=1` to opt in).
+- **Multi-account (`/u/N/`) support:** Select a default Google account via `POMELLI_ACCOUNT` (default `0`) or override per call with `account` (MCP) / `--account` (CLI). Tab selection is account-aware and never drives another account's tab.
+- **Security hardening:** `pomelli_goto` strictly validates `https://labs.google.com/pomelli*` and `https://labs.google.com/u/<N>/pomelli*` (`POMELLI_ALLOW_ANY_URL=1` to override), `pomelli_extract_dna` refuses to run when a Business Profile already exists (never resets), and `pomelli_js` is disabled by default (`POMELLI_ENABLE_UNSAFE_JS=1` to opt in).
 - **Accurate state & idle detection:** Detects `/pomelli/about/` and non-English `accounts.google.com` redirects accurately, scopes `wait_idle` to visible progress/status elements (no 5-minute hangs on briefs containing words like "generating" or "building"), and surfaces clickable onboarding cards in `pomelli_snapshot`.
 - **Resilient asset downloads:** Supports `http(s):`, `blob:`, and `data:` images, deduplicates by full URL + SHA-256 content hash, maps MIME extensions (`.png`, `.jpg`, `.webp`, `.avif`, `.svg`), and reports per-asset errors.
 
@@ -72,12 +73,14 @@ claude mcp add -s user pomelli -- /absolute/path/to/bin/pomelli-mcp
 
 ## MCP tools
 
+Every tool accepts an optional `account` (integer) argument overriding `POMELLI_ACCOUNT` (`0` = `/pomelli`, `N > 0` = `/u/N/pomelli`).
+
 | Tool | What it does |
 |---|---|
-| `pomelli_status` | Session state: on Pomelli? logged in? geo-available? ready? |
+| `pomelli_status` | Session state: active `account`, `account_email` (if readable), logged in, geo-available, ready, `has_business_profile`, `in_onboarding` |
 | `pomelli_snapshot` | Dump visible UI elements, clickable cards, headings + screenshot |
 | `pomelli_read_page` | Read visible page text (DNA, campaign copy, ideas) |
-| `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL |
+| `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL during onboarding (errors if a profile already exists; never resets) |
 | `pomelli_create_campaign(brief, aspect_ratio)` | Full flow: readiness check → brief → optional aspect ratio (`story`/`square`/`feed`) → Generate Brief → Confirm → campaign URL |
 | `pomelli_photoshoot(prompt \| image_path \| asset_index, aspect_ratio, out_dir)` | Prompt-based image generation or template-based product photoshoot with optional auto-download |
 | `pomelli_brand_book(cover_index)` | Open or generate the Brand Book (completes the 2-step wizard automatically) |
@@ -91,6 +94,7 @@ claude mcp add -s user pomelli -- /absolute/path/to/bin/pomelli-mcp
 
 ```bash
 ./bin/pomelli-mcp status
+./bin/pomelli-mcp status --account 1
 ./bin/pomelli-mcp snapshot
 ./bin/pomelli-mcp read
 ./bin/pomelli-mcp click --text "From scratch"
@@ -114,8 +118,9 @@ Pomelli's frontend talks to `https://labssage-pa.clients6.google.com/$rpc/google
 | Variable | Default | Purpose |
 |---|---|---|
 | `POMELLI_CDP_URL` | `http://localhost:9222` | Chrome CDP HTTP or WebSocket endpoint |
+| `POMELLI_ACCOUNT` | `0` | Default Google account index (`0` = `/pomelli`, `N > 0` = `/u/N/pomelli`) |
 | `POMELLI_DEBUG_DIR` | `./.debug` | Directory for debug screenshots |
-| `POMELLI_ALLOW_ANY_URL` | `0` | Set to `1` to allow `pomelli_goto` outside `https://labs.google.com/pomelli*` |
+| `POMELLI_ALLOW_ANY_URL` | `0` | Set to `1` to allow `pomelli_goto` outside `https://labs.google.com/(u/<N>/)?pomelli*` |
 | `POMELLI_ENABLE_UNSAFE_JS` | `0` | Set to `1` to expose `pomelli_js` in MCP mode |
 
 ## License
