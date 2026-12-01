@@ -126,7 +126,7 @@ type jsInput struct {
 func New(drv Driver, opts Options) *mcp.Server {
 	ver := opts.Version
 	if ver == "" {
-		ver = "0.3.0-go"
+		ver = "0.3.1-go"
 	}
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "pomelli",

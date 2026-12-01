@@ -15,7 +15,7 @@ import (
 	"github.com/ricotrevisan/pomelli-mcp/internal/mcpserver"
 )
 
-const version = "0.3.0-go"
+const version = "0.3.1-go"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
