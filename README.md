@@ -26,7 +26,7 @@ Download the latest release binary (`darwin-arm64`, `darwin-amd64`, `linux-amd64
 
 ```bash
 # OpenClaw node (installs binary, wires ~/.openclaw/openclaw.json, writes isolated CDP service):
-curl -fsSL https://raw.githubusercontent.com/ricotrevisan/pomelli-mcp/rewrite/go/scripts/install-node.sh \
+curl -fsSL https://raw.githubusercontent.com/ricotrevisan/pomelli-mcp/main/scripts/install-node.sh \
   | bash -s -- --wire openclaw --install-cdp-service
 
 # Other supported harnesses: --wire hermes | pi | claude | antigravity | none

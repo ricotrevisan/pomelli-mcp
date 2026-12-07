@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # Examples:
 #   # Install binary + wire OpenClaw (Fred / Cherry / James nodes):
-#   curl -fsSL https://raw.githubusercontent.com/ricotrevisan/pomelli-mcp/rewrite/go/scripts/install-node.sh \
+#   curl -fsSL https://raw.githubusercontent.com/ricotrevisan/pomelli-mcp/main/scripts/install-node.sh \
 #     | bash -s -- --wire openclaw --install-cdp-service
 #
 #   # Preview actions without changing anything:
