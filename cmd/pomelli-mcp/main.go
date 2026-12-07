@@ -13,9 +13,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ricotrevisan/pomelli-mcp/internal/driver"
 	"github.com/ricotrevisan/pomelli-mcp/internal/mcpserver"
+	"github.com/ricotrevisan/pomelli-mcp/internal/ops"
 )
 
-const version = "0.3.1-go"
+var version = "0.4.0-go"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -84,6 +85,43 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 	}
 
 	switch cmd {
+	case "doctor":
+		noUpdateCheck := fs.Bool("no-update-check", false, "skip checking GitHub Releases for newer versions")
+		skipSession := fs.Bool("skip-session", false, "skip attaching to Pomelli tab (only check CDP /json/version + harnesses)")
+		repo := fs.String("repo", ops.DefaultRepo, "GitHub owner/repo for release check")
+		cctx, err := parse()
+		if err != nil {
+			return nil, err
+		}
+		cfg := driver.DefaultConfig()
+		if acct, ok := driver.AccountFromContext(cctx); ok {
+			cfg.Account = acct
+		}
+		return ops.RunDoctor(cctx, drv, ops.DoctorOptions{
+			Version:     version,
+			Repo:        *repo,
+			Config:      cfg,
+			CheckUpdate: !*noUpdateCheck,
+			SkipSession: *skipSession,
+		}), nil
+
+	case "self-update":
+		target := fs.String("version", "", "target release tag (default: latest GitHub release)")
+		checkOnly := fs.Bool("check", false, "check whether an update is available without installing")
+		force := fs.Bool("force", false, "reinstall even if already on target version")
+		repo := fs.String("repo", ops.DefaultRepo, "GitHub owner/repo")
+		cctx, err := parse()
+		if err != nil {
+			return nil, err
+		}
+		return ops.SelfUpdate(cctx, ops.UpdateOptions{
+			CurrentVersion: version,
+			TargetVersion:  *target,
+			Repo:           *repo,
+			CheckOnly:      *checkOnly,
+			Force:          *force,
+		})
+
 	case "status":
 		cctx, err := parse()
 		if err != nil {
@@ -282,6 +320,8 @@ Common CLI Flag (all commands):
   --account <N>                      Google account index (0=/pomelli, N>0=/u/N/pomelli; overrides POMELLI_ACCOUNT)
 
 CLI Commands:
+  doctor [--no-update-check] [--skip-session]  Diagnose CDP, Pomelli session, release version & harness wiring
+  self-update [--check] [--version vX.Y.Z] [--force]  Checksum-verified in-place binary upgrade from GitHub Releases
   status                             Session state (account, email, logged in, geo, ready, profile/onboarding)
   snapshot                           Dump visible UI elements, cards, headings + screenshot
   shot [--tag name]                  Take a screenshot

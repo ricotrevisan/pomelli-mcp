@@ -13,7 +13,7 @@ set -euo pipefail
 #   bash scripts/install-node.sh --wire openclaw --install-cdp-service --dry-run
 
 REPO="${POMELLI_REPO:-ricotrevisan/pomelli-mcp}"
-VERSION="${POMELLI_VERSION:-v0.3.1-go}"
+VERSION="${POMELLI_VERSION:-v0.4.0-go}"
 INSTALL_DIR="${POMELLI_INSTALL_DIR:-$HOME/bin}"
 CDP_URL="${POMELLI_CDP_URL:-http://127.0.0.1:9222}"
 DEBUG_DIR="${POMELLI_DEBUG_DIR:-/tmp/pomelli-mcp-debug}"

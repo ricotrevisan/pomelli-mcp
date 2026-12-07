@@ -93,6 +93,9 @@ Every tool accepts an optional `account` (integer) argument overriding `POMELLI_
 ## CLI usage (same binary)
 
 ```bash
+./bin/pomelli-mcp doctor
+./bin/pomelli-mcp self-update --check
+./bin/pomelli-mcp self-update
 ./bin/pomelli-mcp status
 ./bin/pomelli-mcp status --account 1
 ./bin/pomelli-mcp snapshot

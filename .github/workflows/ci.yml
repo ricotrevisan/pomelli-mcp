@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race -v ./...
+
+      - name: go build
+        run: go build -o /tmp/pomelli-mcp ./cmd/pomelli-mcp && /tmp/pomelli-mcp --version
+
+      - name: Lint installer script
+        run: |
+          bash -n scripts/install-node.sh
+          shellcheck -S warning scripts/install-node.sh
+
+      - name: Validate OpenAPI 3.1 YAML
+        run: |
+          ruby -ryaml -e 'doc = YAML.load_file("docs/pomelli-internal-openapi.yaml"); abort("missing openapi") unless doc["openapi"].to_s.start_with?("3."); puts "OpenAPI #{doc["openapi"]} OK (#{doc["paths"].size} paths)"'
