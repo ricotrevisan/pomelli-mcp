@@ -16,7 +16,7 @@ import (
 	"github.com/ricotrevisan/pomelli-mcp/internal/ops"
 )
 
-var version = "0.4.0-go"
+var version = "0.5.0-go"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -88,6 +88,7 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 	case "doctor":
 		noUpdateCheck := fs.Bool("no-update-check", false, "skip checking GitHub Releases for newer versions")
 		skipSession := fs.Bool("skip-session", false, "skip attaching to Pomelli tab (only check CDP /json/version + harnesses)")
+		deep := fs.Bool("deep", false, "run zero-quota passive RPC capture + sage decoder schema-drift canary")
 		repo := fs.String("repo", ops.DefaultRepo, "GitHub owner/repo for release check")
 		cctx, err := parse()
 		if err != nil {
@@ -103,6 +104,7 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 			Config:      cfg,
 			CheckUpdate: !*noUpdateCheck,
 			SkipSession: *skipSession,
+			Deep:        *deep,
 		}), nil
 
 	case "self-update":
@@ -157,6 +159,8 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 
 	case "click":
 		text := fs.String("text", "", "visible text or aria-label to click (required)")
+		index := fs.Int("index", -1, "optional 0-based match index when multiple elements match")
+		allowGlobal := fs.Bool("allow-global-menu", false, "allow clicking top-bar account overflow/destructive menu items")
 		cctx, err := parse()
 		if err != nil {
 			return nil, err
@@ -164,7 +168,10 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 		if *text == "" {
 			return nil, fmt.Errorf("--text is required")
 		}
-		return drv.ClickText(cctx, *text)
+		return drv.ClickTextWithOptions(cctx, *text, driver.ClickOptions{
+			Index:           *index,
+			AllowGlobalMenu: *allowGlobal,
+		})
 
 	case "upload":
 		text := fs.String("text", "", "visible upload button text (required)")
@@ -250,6 +257,20 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 		}
 		return drv.CreateCampaign(cctx, *brief, *aspect)
 
+	case "get-campaign":
+		campURL := fs.String("url", "", "optional Pomelli campaign URL (defaults to current tab)")
+		disableRPC := fs.Bool("disable-rpc", false, "force DOM-only fallback inspection")
+		settleS := fs.Int("settle", 4, "seconds to wait for LabsSageService RPC responses")
+		cctx, err := parse()
+		if err != nil {
+			return nil, err
+		}
+		return drv.GetCampaign(cctx, driver.GetCampaignOptions{
+			CampaignURL: *campURL,
+			DisableRPC:  *disableRPC,
+			Settle:      time.Duration(*settleS) * time.Second,
+		})
+
 	case "photoshoot":
 		prompt := fs.String("prompt", "", "text prompt for 'Generate or edit an image'")
 		imagePath := fs.String("image", "", "local product image path for product photoshoot")
@@ -284,12 +305,19 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 
 	case "download":
 		outDir := fs.String("out", "downloads", "output directory")
+		campURL := fs.String("campaign-url", "", "optional Pomelli campaign URL for Campaign Packet download")
 		minPx := fs.Int("min-px", 200, "minimum width/height in pixels")
+		disableRPC := fs.Bool("disable-rpc", false, "force DOM-only fallback download")
 		cctx, err := parse()
 		if err != nil {
 			return nil, err
 		}
-		return drv.DownloadImages(cctx, *outDir, *minPx)
+		return drv.DownloadAssets(cctx, driver.DownloadOptions{
+			OutDir:      *outDir,
+			MinPx:       *minPx,
+			CampaignURL: *campURL,
+			DisableRPC:  *disableRPC,
+		})
 
 	case "js":
 		expr := fs.String("expr", "", "JS expression to evaluate (required)")
@@ -301,6 +329,24 @@ func runCLI(ctx context.Context, drv *driver.Client, cmd string, args []string) 
 			return nil, fmt.Errorf("--expr is required")
 		}
 		return drv.EvalJS(cctx, *expr)
+
+	case "rpc-capture":
+		rawURL := fs.String("url", "", "optional Pomelli URL to navigate to before capturing")
+		reload := fs.Bool("reload", true, "reload the page if already on target URL (or if --url is omitted)")
+		settleS := fs.Int("settle", 4, "seconds to wait for LabsSageService RPC responses after hydration")
+		outFile := fs.String("out", "", "optional file path to write JSON capture fixture")
+		redact := fs.Bool("redact", true, "redact emails and non-Google domains in captured bodies")
+		cctx, err := parse()
+		if err != nil {
+			return nil, err
+		}
+		return drv.CaptureLabsSageRPCs(cctx, driver.RPCCaptureOptions{
+			URL:     *rawURL,
+			Reload:  *reload,
+			Settle:  time.Duration(*settleS) * time.Second,
+			OutFile: *outFile,
+			Redact:  *redact,
+		})
 
 	default:
 		printUsage()
@@ -320,24 +366,26 @@ Common CLI Flag (all commands):
   --account <N>                      Google account index (0=/pomelli, N>0=/u/N/pomelli; overrides POMELLI_ACCOUNT)
 
 CLI Commands:
-  doctor [--no-update-check] [--skip-session]  Diagnose CDP, Pomelli session, release version & harness wiring
+  doctor [--deep] [--no-update-check] [--skip-session] Diagnose CDP, Pomelli session, RPC canary, release & harnesses
   self-update [--check] [--version vX.Y.Z] [--force]  Checksum-verified in-place binary upgrade from GitHub Releases
   status                             Session state (account, email, logged in, geo, ready, profile/onboarding)
   snapshot                           Dump visible UI elements, cards, headings + screenshot
   shot [--tag name]                  Take a screenshot
   goto --url <url>                   Navigate to a Pomelli URL
-  click --text "<text>"              Click visible element matching text/aria-label
+  click --text "<text>" [--index N]  Click visible element (guards against ambiguous & global-menu clicks)
   upload --text "<btn>" --file <p>   Upload file safely via CDP file chooser interception
   fill --value "<v>" [--sel <css>]   Fill first visible editable input
   type --text "<text>"               Insert text into focused element
   key --text "<key>"                 Press key or chord (Enter, Escape, Meta+a...)
   read                               Read visible page text (up to 12,000 chars)
-  wait [--timeout 300]               Wait for UI progress indicators to settle
-  dna --url <business-url>           Extract Business DNA from website URL (onboarding only)
+  wait [--timeout 300]               Wait for UI progress indicators to settle (ignores sidebar Catalog status)
+  dna --url <business-url>           Extract Business DNA from website URL (onboarding only; auto-advances Welcome)
   campaign --brief "<brief>" [--aspect square] Create a campaign from a brief
+  get-campaign [--url <campaign-url>] [--disable-rpc] Structured Campaign Packet (state + per-creative copy/URLs)
   photoshoot --prompt "<p>" [--aspect square] [--out dir] Run Photoshoot (prompt or --image/--asset-index)
   brand-book [--cover 0]             Open or generate the Brand Book
-  download [--out dir] [--min-px 200] Download generated assets
+  download [--out dir] [--campaign-url <url>] [--disable-rpc] Download campaign-scoped assets + manifest.json
+  rpc-capture [--url <url>] [--out file] Passively capture redacted LabsSageService RPCs over CDP
   js --expr "<js>"                   Evaluate JS on the Pomelli page
 
 Environment:

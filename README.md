@@ -82,10 +82,11 @@ Every tool accepts an optional `account` (integer) argument overriding `POMELLI_
 | `pomelli_read_page` | Read visible page text (DNA, campaign copy, ideas) |
 | `pomelli_extract_dna(business_url)` | Build Business DNA from a website URL during onboarding (errors if a profile already exists; never resets) |
 | `pomelli_create_campaign(brief, aspect_ratio)` | Full flow: readiness check → brief → optional aspect ratio (`story`/`square`/`feed`) → Generate Brief → Confirm → campaign URL |
+| `pomelli_get_campaign(campaign_url)` | Structured Campaign Packet via passive RPC capture (with DOM fallback): state (`ready`/`generating`/`failed`) + per-creative headline, caption, CTA, card URL, dimensions |
 | `pomelli_photoshoot(prompt \| image_path \| asset_index, aspect_ratio, out_dir)` | Prompt-based image generation or template-based product photoshoot with optional auto-download |
 | `pomelli_brand_book(cover_index)` | Open or generate the Brand Book (completes the 2-step wizard automatically) |
-| `pomelli_wait_done(timeout_s)` | Wait until UI progress indicators settle |
-| `pomelli_download_assets(out_dir, min_px)` | Download generated images (`http`, `blob`, `data`) with SHA-256 dedup |
+| `pomelli_wait_done(timeout_s)` | Wait until UI progress indicators settle (ignores background sidebar `Catalog: Generating...`) |
+| `pomelli_download_assets(out_dir, campaign_url, min_px)` | Campaign-scoped deterministic downloads + `manifest.json` pairing each PNG with caption/headline/CTA/dimensions/account identity |
 | `pomelli_upload(click_target, file_path)` | Upload a local file safely via CDP file chooser interception |
 | `pomelli_goto / click / fill / press` | Low-level navigation and interaction tools |
 | `pomelli_js` | Arbitrary JS evaluation (**disabled by default**; set `POMELLI_ENABLE_UNSAFE_JS=1`) |
@@ -94,6 +95,7 @@ Every tool accepts an optional `account` (integer) argument overriding `POMELLI_
 
 ```bash
 ./bin/pomelli-mcp doctor
+./bin/pomelli-mcp doctor --deep
 ./bin/pomelli-mcp self-update --check
 ./bin/pomelli-mcp self-update
 ./bin/pomelli-mcp status
@@ -104,9 +106,10 @@ Every tool accepts an optional `account` (integer) argument overriding `POMELLI_
 ./bin/pomelli-mcp upload --text "Upload" --file ./product.png
 ./bin/pomelli-mcp wait --timeout 300
 ./bin/pomelli-mcp campaign --brief "Developer launch campaign..." --aspect square
+./bin/pomelli-mcp get-campaign --url https://labs.google.com/pomelli/campaigns/<id>
 ./bin/pomelli-mcp photoshoot --prompt "Minimalist studio shot..." --aspect square --out ./out
 ./bin/pomelli-mcp brand-book --cover 0
-./bin/pomelli-mcp download --out ./out
+./bin/pomelli-mcp download --out ./out --campaign-url https://labs.google.com/pomelli/campaigns/<id>
 ```
 
 ## Reverse-engineered internal API (OpenAPI 3.1)
@@ -125,6 +128,7 @@ Pomelli's frontend talks to `https://labssage-pa.clients6.google.com/$rpc/google
 | `POMELLI_DEBUG_DIR` | `./.debug` | Directory for debug screenshots |
 | `POMELLI_ALLOW_ANY_URL` | `0` | Set to `1` to allow `pomelli_goto` outside `https://labs.google.com/(u/<N>/)?pomelli*` |
 | `POMELLI_ENABLE_UNSAFE_JS` | `0` | Set to `1` to expose `pomelli_js` in MCP mode |
+| `POMELLI_DISABLE_RPC` | `0` | Set to `1` to force DOM-only fallback (`source: dom`) in `get-campaign` / `download` |
 
 ## License
 

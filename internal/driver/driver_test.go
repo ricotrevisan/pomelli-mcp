@@ -1,11 +1,17 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -616,5 +622,236 @@ func TestResolveCDPWSURL(t *testing.T) {
 	rewrittenTLS := rewriteRemoteWSURL("https://office.tailedc0c1.ts.net:9222", "ws://127.0.0.1:9222/devtools/browser/abc")
 	if rewrittenTLS != "wss://office.tailedc0c1.ts.net:9222/devtools/browser/abc" {
 		t.Fatalf("expected remote wss rewrite, got %q", rewrittenTLS)
+	}
+}
+
+func TestEvaluateStatusNoFalsePositiveOnMarketingCopy(t *testing.T) {
+	// Campaign page whose marketing brief/creative contains "sign in" and "let's get started" must stay ready.
+	st := EvaluateStatus(
+		"https://labs.google.com/u/0/pomelli/campaigns/aSJXbgrgYp8fxhxdrz4_2f",
+		"Pomelli by Google Labs",
+		"Campaign Brief\nSign in today to claim your trial — let's get started! Why 80% of DIY setups failed.",
+	)
+	if st.NeedsLogin || !st.Ready || st.ProfileState != ProfileStateExists {
+		t.Fatalf("campaign marketing copy must not trigger needs_login: %+v", st)
+	}
+
+	// Onboarding page with "Let's get started" copy must remain ready + onboarding.
+	stOnboard := EvaluateStatus(
+		"https://labs.google.com/u/1/pomelli/onboarding",
+		"Pomelli by Google Labs",
+		"Welcome to Pomelli\nLet's get started",
+	)
+	if stOnboard.NeedsLogin || !stOnboard.Ready || !stOnboard.InOnboarding {
+		t.Fatalf("onboarding page must not trigger needs_login: %+v", stOnboard)
+	}
+
+	// Workspace root with HasWorkspaceUI=true and creative copy containing "sign in" must stay ready.
+	stRoot := EvaluateStatusWithSignals(
+		"https://labs.google.com/u/0/pomelli/",
+		"Pomelli by Google Labs",
+		"Campaigns\nPhotoshoot\nSign in to your dashboard in seconds",
+		PageSignals{HasWorkspaceUI: true},
+	)
+	if stRoot.NeedsLogin || !stRoot.Ready || !stRoot.HasBusinessProfile {
+		t.Fatalf("workspace root with HasWorkspaceUI must not trigger needs_login: %+v", stRoot)
+	}
+}
+
+func TestExtractCampaignIDFromURL(t *testing.T) {
+	cases := map[string]string{
+		"https://labs.google.com/pomelli/campaigns/aSJXbgrgYp8fxhxdrz4_2f":                        "aSJXbgrgYp8fxhxdrz4_2f",
+		"https://labs.google.com/u/1/pomelli/campaigns/camp123/cr456":                             "camp123",
+		"https://labs.google.com/u/0/pomelli/campaigns":                                           "",
+		"https://labs.google.com/u/0/pomelli/campaigns/new":                                       "",
+		"https://labs.google.com/u/0/pomelli/photoshoot":                                          "",
+		"https://example.com/pomelli/campaigns/evil":                                              "",
+	}
+	for raw, want := range cases {
+		if got := ExtractCampaignIDFromURL(raw); got != want {
+			t.Errorf("ExtractCampaignIDFromURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestFilterCampaignDOMImagesExcludesProfileAndSidebar(t *testing.T) {
+	// Reproduces sakara-cherry incident: 3 unrelated Business Profile images + sidebar avatar + 4 campaign renders.
+	imgs := []DOMImageInfo{
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/prof1?authuser=0", Alt: "Business Profile Image", Width: 1200, Height: 1500, InSidebar: false},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/prof2?authuser=0", Alt: "Business Profile Image", Width: 1200, Height: 1200, InSidebar: false},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/prof3?authuser=0", Alt: "Business Profile Image", Width: 1600, Height: 1871, InSidebar: false},
+		{Src: "https://lh3.googleusercontent.com/avatar.png", Alt: "Marketing image", Width: 256, Height: 256, InSidebar: true},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/cr1?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1350, InSidebar: false},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/cr2?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1350, InSidebar: false},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/cr3?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1350, InSidebar: false},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct1/resources/cr4?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1350, InSidebar: false},
+	}
+	got := FilterCampaignDOMImages(imgs, 200)
+	if len(got) != 4 {
+		t.Fatalf("expected exactly 4 campaign creatives, got %d: %+v", len(got), got)
+	}
+	for i, img := range got {
+		if !strings.Contains(img.Src, "/resources/cr") {
+			t.Errorf("filtered[%d] should be a campaign creative, got %q", i, img.Src)
+		}
+	}
+}
+
+func makeTestPNG(t *testing.T, w, h int, c color.RGBA) []byte {
+	t.Helper()
+	im := image.NewRGBA(image.Rect(0, 0, w, h))
+	im.Set(0, 0, c)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, im); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestSaveCampaignPacketAssetsDeterministicAndManifest(t *testing.T) {
+	png1 := makeTestPNG(t, 108, 135, color.RGBA{R: 10, G: 20, B: 30, A: 255})
+	png2 := makeTestPNG(t, 108, 192, color.RGBA{R: 40, G: 50, B: 60, A: 255})
+
+	pkt := CampaignPacket{
+		Source:       "rpc",
+		Account:      0,
+		AccountEmail: "brand@example.test",
+		BusinessName: "Example Brand",
+		CampaignID:   "camp_xyz",
+		CampaignURL:  "https://labs.google.com/pomelli/campaigns/camp_xyz",
+		Brief:        "Launch campaign",
+		State:        "ready",
+		Creatives: []CampaignCreative{
+			{Index: 0, CreativeID: "crA123", State: "ready", Headline: "Head 1", Caption: "Cap 1", CTA: "Shop", ImageURL: "https://img/1"},
+			{Index: 1, CreativeID: "crB456", State: "ready", Headline: "Head 2", Caption: "Cap 2", CTA: "Try", ImageURL: "https://img/2"},
+		},
+	}
+	fetcher := func(src string) ([]byte, string, error) {
+		if src == "https://img/1" {
+			return png1, "image/png", nil
+		}
+		return png2, "image/png", nil
+	}
+
+	dir1 := t.TempDir()
+	res1, err := SaveCampaignPacketAssets(dir1, pkt, 100, fetcher)
+	if err != nil {
+		t.Fatalf("SaveCampaignPacketAssets run 1: %v", err)
+	}
+	dir2 := t.TempDir()
+	res2, err := SaveCampaignPacketAssets(dir2, pkt, 100, fetcher)
+	if err != nil {
+		t.Fatalf("SaveCampaignPacketAssets run 2: %v", err)
+	}
+
+	if res1.Count != 2 || res2.Count != 2 {
+		t.Fatalf("expected 2 files per run, got %d and %d", res1.Count, res2.Count)
+	}
+	for i := 0; i < 2; i++ {
+		if filepath.Base(res1.Files[i]) != filepath.Base(res2.Files[i]) {
+			t.Errorf("non-deterministic filename[%d]: %q vs %q", i, filepath.Base(res1.Files[i]), filepath.Base(res2.Files[i]))
+		}
+		if res1.Creatives[i].SHA256 != res2.Creatives[i].SHA256 {
+			t.Errorf("hash mismatch[%d]: %q vs %q", i, res1.Creatives[i].SHA256, res2.Creatives[i].SHA256)
+		}
+	}
+
+	if res1.Creatives[0].AspectRatio != "4:5" || res1.Creatives[1].AspectRatio != "9:16" {
+		t.Errorf("unexpected aspect ratios: %q, %q", res1.Creatives[0].AspectRatio, res1.Creatives[1].AspectRatio)
+	}
+
+	manifestRaw, err := os.ReadFile(res1.ManifestPath)
+	if err != nil {
+		t.Fatalf("read manifest.json: %v", err)
+	}
+	var decoded CampaignPacket
+	if err := json.Unmarshal(manifestRaw, &decoded); err != nil {
+		t.Fatalf("unmarshal manifest.json: %v", err)
+	}
+	if decoded.Source != "rpc" || decoded.BusinessName != "Example Brand" || decoded.AccountEmail != "brand@example.test" || len(decoded.Creatives) != 2 {
+		t.Fatalf("unexpected manifest contents: %+v", decoded)
+	}
+	if decoded.Creatives[0].Caption != "Cap 1" || decoded.Creatives[0].Width != 108 || decoded.Creatives[0].Height != 135 {
+		t.Fatalf("unexpected manifest creative[0]: %+v", decoded.Creatives[0])
+	}
+
+	// Duplicate image bytes must deduplicate files on disk while preserving both creative records in manifest.json.
+	dupPkt := pkt
+	dupDir := t.TempDir()
+	dupRes, err := SaveCampaignPacketAssets(dupDir, dupPkt, 100, func(_ string) ([]byte, string, error) {
+		return png1, "image/png", nil
+	})
+	if err != nil {
+		t.Fatalf("SaveCampaignPacketAssets duplicate bytes: %v", err)
+	}
+	if dupRes.Count != 1 || len(dupRes.Creatives) != 2 {
+		t.Fatalf("expected 1 file and 2 manifest creatives on duplicate bytes, got count=%d creatives=%d", dupRes.Count, len(dupRes.Creatives))
+	}
+	if dupRes.Creatives[1].FilePath != dupRes.Creatives[0].FilePath || dupRes.Creatives[1].Caption != "Cap 2" {
+		t.Fatalf("second creative should share file path and keep its own caption: %+v", dupRes.Creatives[1])
+	}
+
+	// Higher minPx threshold filters out smaller images in RPC downloads too.
+	minDir := t.TempDir()
+	minRes, err := SaveCampaignPacketAssets(minDir, pkt, 200, fetcher)
+	if err != nil {
+		t.Fatalf("SaveCampaignPacketAssets minPx filter: %v", err)
+	}
+	if minRes.Count != 0 {
+		t.Fatalf("expected 0 files when 108px images are below minPx=200, got %d", minRes.Count)
+	}
+}
+
+func TestAssembleCampaignPacketFallsBackToDOMOnDroppedChildRPCs(t *testing.T) {
+	// Partial capture: parent campaign has 2 child IDs, 1 child RPC arrived and 1 dropped while
+	// BOTH Marketing images are visible in the DOM -> must fall back to DOM so asset #2 isn't omitted.
+	calls := []CapturedRPC{
+		{Method: "GetBusiness", Status: 200, Body: json.RawMessage(`[["biz_123456","acct_123456",6,"1","2",["Acme","Overview"]]]`)},
+		{Method: "GetBusinessItems", Status: 200, Body: json.RawMessage(`[[
+			["biz_123456","camp_123456",2,"1","2",[null,null,null,null,null,null,null,null,null,null,["Brief",["cr_a11111","cr_b22222"]]]],
+			["biz_123456","cr_a11111",4,"1","2",["Head 1",null,null,null,null,null,null,null,null,null,null,[[["ver_111111",2,"Cap 1","p","1","2","3",null,null,[null,null,["Head 1"],["Cap 1"],["Go"],null,null,["res_111111","image/png"]]]]]]]
+		]]`)},
+	}
+	domImgs := []DOMImageInfo{
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct_123456/resources/res_111111?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1920},
+		{Src: "https://labs.google.com/pomelli_downloads/accounts/acct_123456/resources/res_222222?authuser=0", Alt: "Marketing image", Width: 1080, Height: 1920},
+	}
+	pkt := AssembleCampaignPacket(0, "a@b.test", "https://labs.google.com/pomelli/campaigns/camp_123456", "camp_123456", false, false, "", false, calls, false, nil, domImgs)
+	if pkt.Source != "dom" || pkt.State != "ready" || len(pkt.Creatives) != 2 {
+		t.Fatalf("expected DOM fallback with 2 ready creatives when 1 of 2 child RPCs dropped, got source=%s state=%s n=%d", pkt.Source, pkt.State, len(pkt.Creatives))
+	}
+	if pkt.BusinessName != "Acme" || pkt.Brief != "Brief" {
+		t.Fatalf("expected parent metadata preserved on DOM fallback, got business=%q brief=%q", pkt.BusinessName, pkt.Brief)
+	}
+
+	// Campaign with 0 linked creative IDs still preserves parent metadata on DOM fallback (S11).
+	emptyCalls := []CapturedRPC{
+		{Method: "GetBusiness", Status: 200, Body: json.RawMessage(`[["biz_123456","acct_123456",6,"1","2",["Acme","Overview"]]]`)},
+		{Method: "GetBusinessItems", Status: 200, Body: json.RawMessage(`[[["biz_123456","camp_empty1",2,"1","2",[null,null,null,null,null,null,null,null,null,null,["Empty brief",[],null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,["Empty Title","Empty Summary"]]]]]]`)},
+	}
+	emptyPkt := AssembleCampaignPacket(0, "a@b.test", "https://labs.google.com/pomelli/campaigns/camp_empty1", "camp_empty1", false, false, "", false, emptyCalls, false, nil, nil)
+	if emptyPkt.BusinessName != "Acme" || emptyPkt.Title != "Empty Title" || emptyPkt.Brief != "Empty brief" {
+		t.Fatalf("expected parent metadata preserved when campaign has 0 creative IDs: %+v", emptyPkt)
+	}
+}
+
+func TestNormalizeRPCResponseBody(t *testing.T) {
+	// Plain JSON
+	if b, err := NormalizeRPCResponseBody(`[1,2,3]`, false); err != nil || string(b) != `[1,2,3]` {
+		t.Errorf("plain json failed: %q %v", string(b), err)
+	}
+	// XSSI prefix
+	if b, err := NormalizeRPCResponseBody(")]}'\n[1,2]", false); err != nil || string(b) != `[1,2]` {
+		t.Errorf("xssi json failed: %q %v", string(b), err)
+	}
+	// Base64-encoded body (X-Goog-Encode-Response-If-Executable)
+	inner := base64.StdEncoding.EncodeToString([]byte(`["ok",42]`))
+	if b, err := NormalizeRPCResponseBody(inner, false); err != nil || string(b) != `["ok",42]` {
+		t.Errorf("inner base64 failed: %q %v", string(b), err)
+	}
+	// CDP base64Encoded=true wrapping inner base64
+	outer := base64.StdEncoding.EncodeToString([]byte(inner))
+	if b, err := NormalizeRPCResponseBody(outer, true); err != nil || string(b) != `["ok",42]` {
+		t.Errorf("double base64 failed: %q %v", string(b), err)
 	}
 }

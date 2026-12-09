@@ -52,8 +52,16 @@ func (f *fakeDriver) Goto(ctx context.Context, rawURL string) (driver.GotoResult
 }
 
 func (f *fakeDriver) ClickText(ctx context.Context, text string) (driver.ClickResult, error) {
+	return f.ClickTextWithOptions(ctx, text, driver.ClickOptions{Index: -1})
+}
+
+func (f *fakeDriver) ClickTextWithOptions(ctx context.Context, text string, opts driver.ClickOptions) (driver.ClickResult, error) {
 	f.record(ctx)
-	return driver.ClickResult{Clicked: text, Matches: 1, Via: "interactive-text"}, nil
+	idx := opts.Index
+	if idx < 0 {
+		idx = 0
+	}
+	return driver.ClickResult{Clicked: text, Matches: 1, Index: idx, Via: "interactive-text"}, nil
 }
 
 func (f *fakeDriver) UploadVia(ctx context.Context, clickTarget, filePath string) (driver.UploadResult, error) {
@@ -81,7 +89,23 @@ func (f *fakeDriver) ExtractDNA(ctx context.Context, businessURL string) (driver
 
 func (f *fakeDriver) CreateCampaign(ctx context.Context, brief, _ string) (driver.CampaignResult, error) {
 	acct := f.record(ctx)
-	return driver.CampaignResult{OK: true, CampaignReached: true, URL: driver.PomelliURL(acct, "campaigns/1"), Body: brief}, nil
+	return driver.CampaignResult{OK: true, CampaignID: "1", CampaignReached: true, Idle: true, URL: driver.PomelliURL(acct, "campaigns/1"), Body: brief}, nil
+}
+
+func (f *fakeDriver) GetCampaign(ctx context.Context, opts driver.GetCampaignOptions) (driver.CampaignPacket, error) {
+	acct := f.record(ctx)
+	src := "rpc"
+	if opts.DisableRPC {
+		src = "dom"
+	}
+	return driver.CampaignPacket{
+		Source:      src,
+		Account:     acct,
+		CampaignID:  "camp_1",
+		CampaignURL: driver.PomelliURL(acct, "campaigns/camp_1"),
+		State:       "ready",
+		Creatives:   []driver.CampaignCreative{},
+	}, nil
 }
 
 func (f *fakeDriver) CreatePhotoshoot(ctx context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error) {
@@ -104,9 +128,17 @@ func (f *fakeDriver) ReadPage(ctx context.Context) (driver.ReadPageResult, error
 	return driver.ReadPageResult{URL: driver.PomelliURL(acct, "onboarding"), Body: "hello"}, nil
 }
 
-func (f *fakeDriver) DownloadImages(ctx context.Context, _ string, _ int) (driver.DownloadResult, error) {
+func (f *fakeDriver) DownloadImages(ctx context.Context, outDir string, minPx int) (driver.DownloadResult, error) {
+	return f.DownloadAssets(ctx, driver.DownloadOptions{OutDir: outDir, MinPx: minPx})
+}
+
+func (f *fakeDriver) DownloadAssets(ctx context.Context, opts driver.DownloadOptions) (driver.DownloadResult, error) {
 	f.record(ctx)
-	return driver.DownloadResult{Count: 0, Files: []string{}, Errors: []string{}}, nil
+	src := "rpc"
+	if opts.DisableRPC {
+		src = "dom"
+	}
+	return driver.DownloadResult{Count: 0, Source: src, Files: []string{}, Errors: []string{}}, nil
 }
 
 func (f *fakeDriver) EvalJS(ctx context.Context, expr string) (driver.JSResult, error) {
@@ -181,8 +213,8 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 		names[tool.Name] = true
 		assertAccountSchemaOptionalInteger(t, tool)
 	}
-	if !names["pomelli_upload"] || !names["pomelli_photoshoot"] || !names["pomelli_brand_book"] {
-		t.Errorf("expected pomelli_upload, pomelli_photoshoot, and pomelli_brand_book tools to be registered: %v", names)
+	if !names["pomelli_upload"] || !names["pomelli_photoshoot"] || !names["pomelli_brand_book"] || !names["pomelli_get_campaign"] {
+		t.Errorf("expected pomelli_upload, pomelli_photoshoot, pomelli_brand_book, and pomelli_get_campaign tools to be registered: %v", names)
 	}
 	if names["pomelli_js"] {
 		t.Errorf("expected pomelli_js to be disabled by default")
@@ -221,6 +253,8 @@ func TestServerToolListAndSecurityGates(t *testing.T) {
 		{"pomelli_goto", map[string]any{"url": "https://labs.google.com/u/1/pomelli/onboarding", "account": 1}, 1},
 		{"pomelli_extract_dna", map[string]any{"business_url": "https://example.com", "account": 1}, 1},
 		{"pomelli_create_campaign", map[string]any{"brief": "Launch", "account": 2}, 2},
+		{"pomelli_get_campaign", map[string]any{"campaign_url": "https://labs.google.com/u/1/pomelli/campaigns/abc", "account": 1}, 1},
+		{"pomelli_download_assets", map[string]any{"out_dir": "/tmp/out", "account": 1}, 1},
 		{"pomelli_photoshoot", map[string]any{"prompt": "Studio", "account": 1}, 1},
 		{"pomelli_brand_book", map[string]any{"cover_index": 0, "account": 2}, 2},
 		{"pomelli_status", map[string]any{"account": 0}, 0},

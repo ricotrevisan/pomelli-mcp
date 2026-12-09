@@ -59,16 +59,18 @@ type PhotoshootOptions struct {
 
 // PhotoshootResult is returned by CreatePhotoshoot.
 type PhotoshootResult struct {
-	OK             bool            `json:"ok"`
-	Mode           string          `json:"mode"`
-	AspectRatio    string          `json:"aspect_ratio,omitempty"`
-	Idle           bool            `json:"idle"`
-	FailedDetected bool            `json:"failed_detected"`
-	URL            string          `json:"url"`
-	Body           string          `json:"body,omitempty"`
-	Screenshot     string          `json:"screenshot,omitempty"`
-	Downloads      *DownloadResult `json:"downloads,omitempty"`
-	Error          string          `json:"error,omitempty"`
+	OK                bool            `json:"ok"`
+	Mode              string          `json:"mode"`
+	AspectRatio       string          `json:"aspect_ratio,omitempty"`
+	Idle              bool            `json:"idle"`
+	CatalogGenerating bool            `json:"catalog_generating,omitempty"`
+	FailedDetected    bool            `json:"failed_detected"`
+	FailureMessage    string          `json:"failure_message,omitempty"`
+	URL               string          `json:"url"`
+	Body              string          `json:"body,omitempty"`
+	Screenshot        string          `json:"screenshot,omitempty"`
+	Downloads         *DownloadResult `json:"downloads,omitempty"`
+	Error             string          `json:"error,omitempty"`
 }
 
 // BrandBookOptions configures CreateBrandBook.
@@ -351,8 +353,7 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 		if err != nil {
 			return err
 		}
-		bodyLC := strings.ToLower(body)
-		failed := strings.Contains(bodyLC, "failed") || strings.Contains(bodyLC, "high demand")
+		failed, failureMsg := detectFailureBannerOnPage(p)
 		shotPath, err := c.shotPage(p, "photoshoot")
 		if err != nil {
 			return err
@@ -360,7 +361,9 @@ func (c *Client) CreatePhotoshoot(ctx context.Context, opts PhotoshootOptions) (
 
 		res.OK = !failed
 		res.Idle = idle
+		res.CatalogGenerating = sidebarCatalogGenerating(p)
 		res.FailedDetected = failed
+		res.FailureMessage = failureMsg
 		res.URL = u
 		res.Body = truncate(body, 2200)
 		res.Screenshot = shotPath

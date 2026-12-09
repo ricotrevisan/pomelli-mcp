@@ -41,18 +41,19 @@ When Chrome is signed into multiple Google accounts, Pomelli hosts each account 
    - **Campaign:** Call `pomelli_create_campaign(brief, aspect_ratio, account=...)` where `aspect_ratio` is `"story"` (9:16), `"square"` (1:1), or `"feed"` (4:5).
      - Specify target language inside `brief` if non-English copy is needed (e.g. `"Write all copy in Dutch."`).
      - If `failed_detected` is `true` ("high demand"), retry once or inform the user.
-     - If `idle` is `false`, call `pomelli_wait_done(timeout_s=300, account=...)` **before** downloading.
+     - When `idle` is `true`, **do not** run a redundant `pomelli_wait_done`. Only call `pomelli_wait_done(timeout_s=300, account=...)` if `idle` is `false`.
+   - **Inspect structured campaign state & copy:** Call `pomelli_get_campaign(campaign_url=..., account=...)` to get `state` (`ready`/`generating`/`failed`) and per-creative `headline`, `caption`, `cta`, `card_url`, and dimensions without clicking individual cards.
    - **Photoshoot:** Call `pomelli_photoshoot`:
      - Real product photo (best fidelity): pass `image_path` (absolute path to local product photo) or `asset_index`, plus `aspect_ratio`, `out_dir`, and optional `account`.
      - Prompt-based render (no product photo needed): pass `prompt`, `aspect_ratio`, `out_dir`, and optional `account`.
    - **Brand Book:** Call `pomelli_brand_book(cover_index=0, account=...)` to retrieve or generate the Brand Book.
-4. **Download generated images:**
-   - Always ensure generation has settled (`pomelli_wait_done`) before calling `pomelli_download_assets(out_dir, account=...)` — downloading early captures stale or partial images.
-   - Inspect downloaded file paths and share/attach them cleanly.
+4. **Download generated images (Campaign Packet):**
+   - Call `pomelli_download_assets(out_dir, campaign_url=..., account=...)`. On campaign pages it strictly filters out unrelated brand-profile/sidebar images, saves deterministic `creative-NN-<id>-<sha8>.<ext>` files, and writes `<out_dir>/manifest.json` pairing every file with its `headline`, `caption`, `cta`, pixel dimensions, `aspect_ratio`, `card_url`, `business_name`, and `account_email`.
+   - Always visually QA downloaded images before sharing with clients, and share approved PNGs as clean full-size attachments.
 
 ## Guardrails
 
-- **Never click "Reset Business Profile" or delete campaigns.** Destructive account/profile resets must only be done manually by the user.
+- **Never click "Reset Business Profile" or delete campaigns.** Destructive account/profile resets must only be done manually by the user. `pomelli_click` blocks top-bar global/destructive menus and refuses ambiguous multi-match clicks — if it reports multiple candidates, pass the explicit `index` or prefer `pomelli_get_campaign` instead of clicking card menus.
 - **Never click upload buttons with `pomelli_click`.** Always use `pomelli_upload(click_target, file_path)` (or `pomelli_photoshoot(image_path=...)`) so Chrome intercepts the file chooser without opening a blocking native OS dialog.
 - **Respect monthly beta quota (~300 image generations/month per Google account).** Draft clear, complete briefs before generating rather than running speculative loops.
 - **Human review required before publishing.** AI creatives can invent product details or mangle prices — always flag outputs for human review before external posting.

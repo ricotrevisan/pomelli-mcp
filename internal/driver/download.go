@@ -13,16 +13,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/go-rod/rod"
 )
 
-// DownloadResult summarizes downloaded images and any per-asset errors.
+// DownloadResult summarizes downloaded images, optional Campaign Packet metadata, and any per-asset errors.
 type DownloadResult struct {
-	Count  int      `json:"count"`
-	Files  []string `json:"files"`
-	Errors []string `json:"errors"`
+	Count        int                `json:"count"`
+	Source       string             `json:"source,omitempty"` // rpc | dom
+	ManifestPath string             `json:"manifest_path,omitempty"`
+	CampaignID   string             `json:"campaign_id,omitempty"`
+	CampaignURL  string             `json:"campaign_url,omitempty"`
+	BusinessName string             `json:"business_name,omitempty"`
+	AccountEmail string             `json:"account_email,omitempty"`
+	Files        []string           `json:"files"`
+	Creatives    []CampaignCreative `json:"creatives,omitempty"`
+	Errors       []string           `json:"errors"`
 }
 
 var mimeToExt = map[string]string{
@@ -183,38 +189,11 @@ func SaveImages(outDir string, urls []string, fetch func(src string) ([]byte, st
 	return res, nil
 }
 
-// DownloadImages downloads all visible images >= minPx on the current page into outDir.
+// DownloadImages downloads visible generated assets on the current page into outDir.
+// On campaign pages it automatically produces a strictly campaign-scoped Campaign Packet + manifest.json.
 func (c *Client) DownloadImages(ctx context.Context, outDir string, minPx int) (DownloadResult, error) {
-	if minPx <= 0 {
-		minPx = 200
-	}
-	if strings.TrimSpace(outDir) == "" {
-		outDir = "downloads"
-	}
-	var res DownloadResult
-	httpClient := &http.Client{Timeout: 30 * time.Second}
-
-	err := c.withPage(ctx, func(p *rod.Page) error {
-		v, err := p.Eval(listImagesJS, minPx)
-		if err != nil {
-			return fmt.Errorf("list images: %w", err)
-		}
-		var urls []string
-		raw, err := json.Marshal(v.Value.Val())
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &urls); err != nil {
-			return err
-		}
-		r, err := SaveImages(outDir, urls, func(src string) ([]byte, string, error) {
-			return fetchImageBytes(ctx, p, httpClient, src)
-		})
-		if err != nil {
-			return err
-		}
-		res = r
-		return nil
+	return c.DownloadAssets(ctx, DownloadOptions{
+		OutDir: outDir,
+		MinPx:  minPx,
 	})
-	return res, err
 }

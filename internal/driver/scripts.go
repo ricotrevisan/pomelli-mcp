@@ -50,61 +50,197 @@ const snapshotJS = `() => {
   return { url: location.href, title: document.title, els: out.slice(0, 200) };
 }`
 
-const clickTextJS = `(needle) => {
-  const lc = (needle || '').toLowerCase();
+const clickTextJS = `(needle, requestedIndex, allowGlobalMenu) => {
+  const lc = (needle || '').trim().toLowerCase();
   if (!lc) return { clicked: false, matches: 0, via: '' };
   const isVisible = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false;
-    const s = getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      const s = getComputedStyle(cur);
+      if (s.visibility === 'hidden' || s.display === 'none' || parseFloat(s.opacity) === 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const visibleAriaLabels = (el) => {
+    const out = [];
+    const own = (el.getAttribute('aria-label') || '').trim();
+    if (own) out.push(own);
+    for (const d of el.querySelectorAll('[aria-label]')) {
+      if (!isVisible(d)) continue;
+      const lbl = (d.getAttribute('aria-label') || '').trim();
+      if (lbl) out.push(lbl);
+    }
+    return out;
+  };
+  const destructiveNeedles = [
+    'reset business profile',
+    'delete business',
+    'delete account',
+    'delete business profile',
+  ];
+  const isDestructive = (el, extraLabels) => {
+    const parts = [el.innerText || ''].concat(visibleAriaLabels(el), extraLabels || []);
+    const t = parts.join(' ').toLowerCase();
+    return destructiveNeedles.some(d => t.includes(d));
+  };
+  const isGlobalOverflow = (el, extraLabels) => {
+    const r = el.getBoundingClientRect();
+    const inTopBar = r.y < 88 && r.x > Math.max(200, window.innerWidth - 220);
+    const inHeader = !!el.closest('header, mat-toolbar, [role="banner"]');
+    if (!inTopBar && !inHeader) return false;
+    const t = (el.innerText || '').trim().toLowerCase();
+    const a = visibleAriaLabels(el).concat(extraLabels || []).join(' ').trim().toLowerCase();
+    return t === 'more_vert' || t === 'more' || a.includes('more') || a.includes('account') || a.includes('settings') || a.includes('menu');
+  };
+  const describe = (entry, idx) => {
+    const el = entry.el;
+    const r = el.getBoundingClientRect();
+    const aria = (el.getAttribute('aria-label') || '').trim() || (entry.labels[0] || '');
+    return {
+      index: idx,
+      tag: el.tagName.toLowerCase(),
+      text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 80),
+      aria: aria.slice(0, 80),
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+    };
+  };
+  const pickFrom = (entries, via) => {
+    let filtered = entries;
+    let blockedGlobal = 0;
+    let blockedDestructive = 0;
+    if (!allowGlobalMenu) {
+      filtered = entries.filter(entry => {
+        if (isDestructive(entry.el, entry.labels)) {
+          blockedDestructive++;
+          return false;
+        }
+        if (isGlobalOverflow(entry.el, entry.labels)) {
+          blockedGlobal++;
+          return false;
+        }
+        return true;
+      });
+    }
+    if (filtered.length === 0) {
+      if (blockedDestructive > 0) {
+        return { clicked: false, matches: entries.length, blocked: 'destructive', via };
+      }
+      if (blockedGlobal > 0) {
+        return { clicked: false, matches: entries.length, blocked: 'global-menu', via };
+      }
+      return null;
+    }
+    // Sort shortest text first for deterministic ordering, then top-to-bottom / left-to-right.
+    filtered.sort((a, b) => {
+      const dl = (a.el.innerText || '').trim().length - (b.el.innerText || '').trim().length;
+      if (dl !== 0) return dl;
+      const ra = a.el.getBoundingClientRect();
+      const rb = b.el.getBoundingClientRect();
+      if (Math.abs(ra.y - rb.y) > 8) return ra.y - rb.y;
+      return ra.x - rb.x;
+    });
+    if (requestedIndex >= 0) {
+      if (requestedIndex >= filtered.length) {
+        return {
+          clicked: false,
+          matches: filtered.length,
+          out_of_range: true,
+          candidates: filtered.slice(0, 10).map(describe),
+          via,
+        };
+      }
+      const el = filtered[requestedIndex].el;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      el.click();
+      return { clicked: true, matches: filtered.length, index: requestedIndex, via };
+    }
+    if (filtered.length === 1) {
+      filtered[0].el.scrollIntoView({ block: 'center', inline: 'center' });
+      filtered[0].el.click();
+      return { clicked: true, matches: 1, index: 0, via };
+    }
+    // If multiple elements match by substring, allow a unique exact text/aria match.
+    const exact = filtered.filter(entry => {
+      const t = (entry.el.innerText || '').trim().toLowerCase();
+      const a = (entry.el.getAttribute('aria-label') || '').trim().toLowerCase();
+      return t === lc || a === lc || entry.labels.some(l => l.trim().toLowerCase() === lc);
+    });
+    if (exact.length === 1) {
+      exact[0].el.scrollIntoView({ block: 'center', inline: 'center' });
+      exact[0].el.click();
+      return { clicked: true, matches: filtered.length, index: filtered.indexOf(exact[0]), via: via + '-exact' };
+    }
+    return {
+      clicked: false,
+      ambiguous: true,
+      matches: filtered.length,
+      candidates: filtered.slice(0, 10).map(describe),
+      via,
+    };
   };
 
-  // Pass 1: standard interactive elements matching visible text
-  const primary = Array.from(document.querySelectorAll(
-    "button, a, [role='button'], [role='tab'], [role='menuitem'], [role='option']"
-  )).filter(el => isVisible(el) && ((el.innerText || '').toLowerCase().includes(lc)));
-  if (primary.length > 0) {
-    primary.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
-    primary[0].scrollIntoView({ block: 'center', inline: 'center' });
-    primary[0].click();
-    return { clicked: true, matches: primary.length, via: 'interactive-text' };
+  // Pass 1: combine standard interactive text matches AND visible aria-label matches,
+  // requiring the matched element itself to be visible and resolving to its owning control
+  // while preserving matched descendant labels for guard and exact-match checks.
+  const controlSel = "button, a, [role='button'], [role='tab'], [role='menuitem'], [role='option']";
+  const toControl = (el) => (el && el.closest ? (el.closest(controlSel) || el) : el);
+  const combinedMap = new Map();
+  const combined = [];
+  const addUnique = (matchedEl, matchedLabel) => {
+    if (!matchedEl || !isVisible(matchedEl)) return;
+    const ctrl = toControl(matchedEl);
+    if (!ctrl || !isVisible(ctrl)) return;
+    let entry = combinedMap.get(ctrl);
+    if (!entry) {
+      entry = { el: ctrl, labels: [] };
+      combinedMap.set(ctrl, entry);
+      combined.push(entry);
+    }
+    if (matchedLabel && !entry.labels.includes(matchedLabel)) {
+      entry.labels.push(matchedLabel);
+    }
+  };
+  for (const el of document.querySelectorAll(controlSel)) {
+    if ((el.innerText || '').toLowerCase().includes(lc)) addUnique(el, '');
+  }
+  for (const el of document.querySelectorAll('[aria-label]')) {
+    const rawLabel = (el.getAttribute('aria-label') || '').trim();
+    if (rawLabel.toLowerCase().includes(lc)) addUnique(el, rawLabel);
+  }
+  if (combined.length > 0) {
+    const r = pickFrom(combined, 'interactive-or-aria');
+    if (r) return r;
   }
 
-  // Pass 2: visible elements matching aria-label (no CSS selector interpolation)
-  const ariaMatches = Array.from(document.querySelectorAll('[aria-label]')).filter(el => {
-    if (!isVisible(el)) return false;
-    const label = (el.getAttribute('aria-label') || '').toLowerCase();
-    return label.includes(lc);
-  });
-  if (ariaMatches.length > 0) {
-    ariaMatches[0].scrollIntoView({ block: 'center', inline: 'center' });
-    ariaMatches[0].click();
-    return { clicked: true, matches: ariaMatches.length, via: 'aria-label' };
-  }
-
-  // Pass 3: any visible element containing the text -> walk up to clickable ancestor
-  const all = [];
+  // Pass 2: fallback — visible elements containing text walked up to clickable ancestors,
+  // routed through pickFrom so requestedIndex and ambiguity/destructive guards still apply.
+  const fallbackTargets = [];
+  const seenTargets = new Set();
   for (const el of document.querySelectorAll('*')) {
     const txt = el.innerText;
     if (!txt || !txt.toLowerCase().includes(lc)) continue;
     if (!isVisible(el)) continue;
-    all.push({ el, len: txt.length });
-  }
-  if (!all.length) return { clicked: false, matches: 0, via: '' };
-  all.sort((a, b) => a.len - b.len);
-  let cur = all[0].el;
-  let target = cur;
-  for (let i = 0; i < 6 && cur; i++, cur = cur.parentElement) {
-    const s = getComputedStyle(cur);
-    if (s.cursor === 'pointer' || cur.onclick || cur.getAttribute('role') === 'button') {
-      target = cur;
-      break;
+    let cur = el;
+    let target = el;
+    for (let i = 0; i < 6 && cur; i++, cur = cur.parentElement) {
+      const s = getComputedStyle(cur);
+      if (s.cursor === 'pointer' || cur.onclick || cur.getAttribute('role') === 'button') {
+        target = cur;
+        break;
+      }
+    }
+    if (!seenTargets.has(target) && isVisible(target)) {
+      seenTargets.add(target);
+      fallbackTargets.push({ el: target, labels: [] });
     }
   }
-  target.scrollIntoView({ block: 'center', inline: 'center' });
-  target.click();
-  return { clicked: true, matches: 1, via: 'js-fallback' };
+  if (!fallbackTargets.length) return { clicked: false, matches: 0, via: '' };
+  const fr = pickFrom(fallbackTargets, 'js-fallback');
+  return fr || { clicked: false, matches: 0, via: '' };
 }`
 
 const focusInputJS = `(customSel) => {
@@ -161,13 +297,14 @@ const setInputValueJS = `(customSel, value) => {
   return { ok: false, mode: 'not-found' };
 }`
 
-const busyCheckJS = `(phrases) => {
+const busyCheckJS = `(phrases, includeSidebar) => {
   const isVisible = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false;
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
   };
+  const inSidebar = (el) => !!el.closest('nav, [role="navigation"], mat-sidenav, mat-nav-list, aside');
   const progressSel = [
     '[role="progressbar"]',
     '[aria-busy="true"]',
@@ -181,6 +318,7 @@ const busyCheckJS = `(phrases) => {
   ].join(',');
   for (const el of document.querySelectorAll(progressSel)) {
     if (!isVisible(el)) continue;
+    if (!includeSidebar && inSidebar(el)) continue;
     // Ignore static/completed determinate meters (e.g. Pomelli's "100% complete" profile bar)
     const mode = (el.getAttribute('mode') || '').toLowerCase();
     const now = el.getAttribute('aria-valuenow');
@@ -191,6 +329,7 @@ const busyCheckJS = `(phrases) => {
   const statusSel = '[role="status"], [aria-live], button, [class*="loading" i], [class*="status" i], [class*="progress" i]';
   for (const el of document.querySelectorAll(statusSel)) {
     if (!isVisible(el)) continue;
+    if (!includeSidebar && inSidebar(el)) continue;
     const txt = (el.innerText || '').trim().toLowerCase();
     if (!txt || txt.length > 140) continue;
     for (const p of phrases) {
@@ -200,9 +339,76 @@ const busyCheckJS = `(phrases) => {
   return false;
 }`
 
-const listImagesJS = `(minPx) => Array.from(document.images)
-  .filter(i => i.naturalWidth >= minPx && i.naturalHeight >= minPx)
-  .map(i => i.currentSrc || i.src)`
+const sidebarCatalogBusyJS = `() => {
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  };
+  for (const nav of document.querySelectorAll('nav, [role="navigation"], mat-sidenav, mat-nav-list, aside')) {
+    if (!isVisible(nav)) continue;
+    const t = (nav.innerText || '').toLowerCase();
+    if (t.includes('catalog') && t.includes('generating')) return true;
+  }
+  return false;
+}`
+
+const detectFailureBannerJS = `(phrases) => {
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  };
+  const sel = [
+    '[role="alert"]',
+    'mat-snack-bar-container',
+    '.mat-mdc-snack-bar-container',
+    '.cdk-overlay-pane [role="dialog"]',
+    '[class*="error" i]',
+    '[class*="toast" i]',
+    '[class*="banner" i]',
+    '[class*="empty-state" i]',
+  ].join(',');
+  for (const el of document.querySelectorAll(sel)) {
+    if (!isVisible(el)) continue;
+    // Skip marketing creative cards/textareas so user copy never triggers false failure detection.
+    if (el.closest('textarea, [contenteditable="true"]')) continue;
+    const txt = (el.innerText || '').trim();
+    if (!txt || txt.length > 260) continue;
+    const lc = txt.toLowerCase();
+    for (const p of phrases) {
+      if (lc.includes(p)) {
+        return { failed: true, message: txt.slice(0, 200) };
+      }
+    }
+  }
+  return { failed: false, message: '' };
+}`
+
+const listImagesJS = `(minPx) => {
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      const s = getComputedStyle(cur);
+      if (s.visibility === 'hidden' || s.display === 'none' || parseFloat(s.opacity) === 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return Array.from(document.images)
+    .filter(i => isVisible(i) && i.naturalWidth >= minPx && i.naturalHeight >= minPx)
+    .map(i => ({
+      src: i.currentSrc || i.src || '',
+      alt: i.alt || '',
+      width: i.naturalWidth || 0,
+      height: i.naturalHeight || 0,
+      in_sidebar: !!i.closest('nav, [role="navigation"], mat-sidenav, mat-nav-list, aside, header, mat-toolbar'),
+    }));
+}`
 
 const accountAvatarAriaJS = `() => {
   const selectors = [

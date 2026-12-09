@@ -14,6 +14,7 @@ import (
 
 	"github.com/ricotrevisan/pomelli-mcp/internal/driver"
 	"github.com/ricotrevisan/pomelli-mcp/internal/mcpserver"
+	"github.com/ricotrevisan/pomelli-mcp/internal/sage"
 )
 
 const DefaultRepo = "ricotrevisan/pomelli-mcp"
@@ -25,6 +26,7 @@ type DoctorOptions struct {
 	Config      driver.Config
 	CheckUpdate bool
 	SkipSession bool
+	Deep        bool // run zero-quota passive RPC capture + sage decoder shape canary
 	HomeDir     string
 	APIBaseURL  string
 	HTTPClient  *http.Client
@@ -78,6 +80,8 @@ type DoctorReport struct {
 	CDP          CDPCheck             `json:"cdp"`
 	Session      *driver.StatusResult `json:"session,omitempty"`
 	SessionError string               `json:"session_error,omitempty"`
+	Canary       *sage.CanaryReport   `json:"canary,omitempty"`
+	CanaryError  string               `json:"canary_error,omitempty"`
 	Harnesses    []HarnessCheck       `json:"harnesses"`
 	Hints        []string             `json:"hints"`
 }
@@ -138,6 +142,20 @@ func RunDoctor(ctx context.Context, drv *driver.Client, opts DoctorOptions) Doct
 			if st.GeoBlocked {
 				rep.Hints = append(rep.Hints, "Pomelli reported geo-blocked from this node's IP")
 			}
+			if opts.Deep && st.Ready && st.HasBusinessProfile {
+				cctx, ccancel := context.WithTimeout(ctx, 30*time.Second)
+				canary, cerr := drv.RunDeepCanary(cctx)
+				ccancel()
+				if cerr != nil {
+					rep.CanaryError = cerr.Error()
+					rep.Hints = append(rep.Hints, fmt.Sprintf("Deep RPC canary failed: %v", cerr))
+				} else {
+					rep.Canary = &canary
+					if !canary.OK {
+						rep.Hints = append(rep.Hints, fmt.Sprintf("Pomelli RPC/JSPB schema drift detected (%d warnings): inspect canary.warnings", len(canary.Warnings)))
+					}
+				}
+			}
 		}
 	}
 
@@ -148,7 +166,8 @@ func RunDoctor(ctx context.Context, drv *driver.Client, opts DoctorOptions) Doct
 		}
 	}
 
-	rep.OK = rep.CDP.Reachable && (opts.SkipSession || (rep.Session != nil && rep.Session.Ready))
+	deepOK := !opts.Deep || rep.Session == nil || !rep.Session.HasBusinessProfile || (rep.Canary != nil && rep.Canary.OK)
+	rep.OK = rep.CDP.Reachable && (opts.SkipSession || (rep.Session != nil && rep.Session.Ready)) && deepOK
 	return rep
 }
 

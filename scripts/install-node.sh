@@ -13,7 +13,7 @@ set -euo pipefail
 #   bash scripts/install-node.sh --wire openclaw --install-cdp-service --dry-run
 
 REPO="${POMELLI_REPO:-ricotrevisan/pomelli-mcp}"
-VERSION="${POMELLI_VERSION:-v0.4.0-go}"
+VERSION="${POMELLI_VERSION:-v0.5.0-go}"
 INSTALL_DIR="${POMELLI_INSTALL_DIR:-$HOME/bin}"
 CDP_URL="${POMELLI_CDP_URL:-http://127.0.0.1:9222}"
 DEBUG_DIR="${POMELLI_DEBUG_DIR:-/tmp/pomelli-mcp-debug}"
@@ -27,7 +27,7 @@ usage() {
 Usage: install-node.sh [options]
 
 Options:
-  --version <tag>        Release tag to install (default: v0.3.1-go)
+  --version <tag>        Release tag to install (default: v0.5.0-go)
   --install-dir <dir>    Binary install directory (default: ~/bin)
   --cdp-url <url>        POMELLI_CDP_URL for MCP env (default: http://127.0.0.1:9222)
   --debug-dir <dir>      POMELLI_DEBUG_DIR for screenshots (default: /tmp/pomelli-mcp-debug)

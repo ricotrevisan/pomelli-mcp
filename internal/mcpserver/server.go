@@ -16,16 +16,19 @@ type Driver interface {
 	Snapshot(ctx context.Context) (driver.SnapshotResult, error)
 	Goto(ctx context.Context, rawURL string) (driver.GotoResult, error)
 	ClickText(ctx context.Context, text string) (driver.ClickResult, error)
+	ClickTextWithOptions(ctx context.Context, text string, opts driver.ClickOptions) (driver.ClickResult, error)
 	UploadVia(ctx context.Context, clickTarget, filePath string) (driver.UploadResult, error)
 	FillFirstInput(ctx context.Context, value, selector string) (driver.FillResult, error)
 	PressKey(ctx context.Context, keySpec string) (driver.PressResult, error)
 	ExtractDNA(ctx context.Context, businessURL string) (driver.DNAResult, error)
 	CreateCampaign(ctx context.Context, brief, aspectRatio string) (driver.CampaignResult, error)
+	GetCampaign(ctx context.Context, opts driver.GetCampaignOptions) (driver.CampaignPacket, error)
 	CreatePhotoshoot(ctx context.Context, opts driver.PhotoshootOptions) (driver.PhotoshootResult, error)
 	CreateBrandBook(ctx context.Context, opts driver.BrandBookOptions) (driver.BrandBookResult, error)
 	WaitIdle(ctx context.Context, timeout time.Duration) (driver.WaitResult, error)
 	ReadPage(ctx context.Context) (driver.ReadPageResult, error)
 	DownloadImages(ctx context.Context, outDir string, minPx int) (driver.DownloadResult, error)
+	DownloadAssets(ctx context.Context, opts driver.DownloadOptions) (driver.DownloadResult, error)
 	EvalJS(ctx context.Context, expr string) (driver.JSResult, error)
 }
 
@@ -59,6 +62,7 @@ type gotoInput struct {
 
 type clickInput struct {
 	Text    string `json:"text" jsonschema:"Visible text or aria-label substring to click (case-insensitive)"`
+	Index   *int   `json:"index,omitempty" jsonschema:"Optional 0-based match index when multiple elements match 'text' (prevents accidental clicks on ambiguous buttons)"`
 	Account *int   `json:"account,omitempty" jsonschema:"Optional Google account index (0 for default /pomelli, N>0 for /u/N/pomelli). Overrides POMELLI_ACCOUNT."`
 }
 
@@ -90,6 +94,12 @@ type campaignInput struct {
 	Account     *int   `json:"account,omitempty" jsonschema:"Optional Google account index (0 for default /pomelli, N>0 for /u/N/pomelli). Overrides POMELLI_ACCOUNT."`
 }
 
+type getCampaignInput struct {
+	CampaignURL string `json:"campaign_url,omitempty" jsonschema:"Optional Pomelli campaign URL (https://labs.google.com/pomelli/campaigns/<id>). Defaults to the current tab's campaign."`
+	DisableRPC  bool   `json:"disable_rpc,omitempty" jsonschema:"Force DOM-only fallback inspection (source: dom) without passive RPC capture."`
+	Account     *int   `json:"account,omitempty" jsonschema:"Optional Google account index (0 for default /pomelli, N>0 for /u/N/pomelli). Overrides POMELLI_ACCOUNT."`
+}
+
 type photoshootInput struct {
 	Prompt      string `json:"prompt,omitempty" jsonschema:"Text prompt for prompt-based image generation ('Generate or edit an image')"`
 	ImagePath   string `json:"image_path,omitempty" jsonschema:"Local product image file path for template-based product photoshoot"`
@@ -112,9 +122,11 @@ type waitInput struct {
 }
 
 type downloadInput struct {
-	OutDir  string `json:"out_dir" jsonschema:"Output directory to save downloaded generated images"`
-	MinPx   int    `json:"min_px,omitempty" jsonschema:"Minimum natural width/height in pixels (default 200)"`
-	Account *int   `json:"account,omitempty" jsonschema:"Optional Google account index (0 for default /pomelli, N>0 for /u/N/pomelli). Overrides POMELLI_ACCOUNT."`
+	OutDir      string `json:"out_dir" jsonschema:"Output directory to save downloaded generated images and manifest.json"`
+	CampaignURL string `json:"campaign_url,omitempty" jsonschema:"Optional Pomelli campaign URL to download as a strictly scoped Campaign Packet with manifest.json (defaults to current page)"`
+	MinPx       int    `json:"min_px,omitempty" jsonschema:"Minimum natural width/height in pixels (default 200)"`
+	DisableRPC  bool   `json:"disable_rpc,omitempty" jsonschema:"Force DOM-only fallback download (source: dom) without passive RPC capture."`
+	Account     *int   `json:"account,omitempty" jsonschema:"Optional Google account index (0 for default /pomelli, N>0 for /u/N/pomelli). Overrides POMELLI_ACCOUNT."`
 }
 
 type jsInput struct {
@@ -126,7 +138,7 @@ type jsInput struct {
 func New(drv Driver, opts Options) *mcp.Server {
 	ver := opts.Version
 	if ver == "" {
-		ver = "0.3.1-go"
+		ver = "0.5.0-go"
 	}
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "pomelli",
@@ -160,9 +172,13 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_click",
-		Description: "Click the visible element whose text or aria-label contains `text` (case-insensitive) on the selected account's tab. For file upload buttons, always prefer `pomelli_upload`.",
+		Description: "Click the visible element whose text or aria-label contains `text` (case-insensitive) on the selected account's tab. Refuses ambiguous matches (returning candidate indices) and blocks top-bar global/destructive menus. Pass optional `index` to disambiguate. For file upload buttons, always prefer `pomelli_upload`.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in clickInput) (*mcp.CallToolResult, driver.ClickResult, error) {
-		res, err := drv.ClickText(withOptionalAccount(ctx, in.Account), in.Text)
+		idx := -1
+		if in.Index != nil {
+			idx = *in.Index
+		}
+		res, err := drv.ClickTextWithOptions(withOptionalAccount(ctx, in.Account), in.Text, driver.ClickOptions{Index: idx})
 		return nil, res, err
 	})
 
@@ -200,9 +216,20 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_create_campaign",
-		Description: "Create a full campaign from a text brief (with optional aspect_ratio: story/square/feed and optional `account` index): check readiness -> fill prompt -> select aspect ratio -> Generate Brief -> Confirm -> wait for campaign URL.",
+		Description: "Create a full campaign from a text brief (with optional aspect_ratio: story/square/feed and optional `account` index): check readiness -> fill prompt -> select aspect ratio -> Generate Brief -> Confirm -> wait for campaign URL. When `idle: true`, no extra `pomelli_wait_done` call is needed.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in campaignInput) (*mcp.CallToolResult, driver.CampaignResult, error) {
 		res, err := drv.CreateCampaign(withOptionalAccount(ctx, in.Account), in.Brief, in.AspectRatio)
+		return nil, res, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "pomelli_get_campaign",
+		Description: "Return structured Campaign Packet metadata via passive RPC capture (with DOM fallback): campaign state (`ready`/`generating`/`failed`), title, summary, brief, and ordered creatives with creative_id, card_url, headline, caption, CTA, resource_id, and image dimensions.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getCampaignInput) (*mcp.CallToolResult, driver.CampaignPacket, error) {
+		res, err := drv.GetCampaign(withOptionalAccount(ctx, in.Account), driver.GetCampaignOptions{
+			CampaignURL: in.CampaignURL,
+			DisableRPC:  in.DisableRPC,
+		})
 		return nil, res, err
 	})
 
@@ -266,9 +293,14 @@ func New(drv Driver, opts Options) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "pomelli_download_assets",
-		Description: "Download all large visible images (generated assets, including http/https, blob:, and data: URLs) from the selected account's tab to `out_dir` with SHA-256 deduplication.",
+		Description: "Download generated assets to `out_dir` with deterministic filenames and SHA-256 deduplication. On a campaign page (or when `campaign_url` is passed), strictly filters out unrelated brand-profile/sidebar images and writes `<out_dir>/manifest.json` pairing each creative file with its headline, caption, CTA, dimensions, aspect ratio, card URL, and account/business identity.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in downloadInput) (*mcp.CallToolResult, driver.DownloadResult, error) {
-		res, err := drv.DownloadImages(withOptionalAccount(ctx, in.Account), in.OutDir, in.MinPx)
+		res, err := drv.DownloadAssets(withOptionalAccount(ctx, in.Account), driver.DownloadOptions{
+			OutDir:      in.OutDir,
+			MinPx:       in.MinPx,
+			CampaignURL: in.CampaignURL,
+			DisableRPC:  in.DisableRPC,
+		})
 		return nil, res, err
 	})
 

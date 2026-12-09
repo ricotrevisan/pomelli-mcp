@@ -1,0 +1,1433 @@
+{
+  "calls": [
+    {
+      "method": "GetBusiness",
+      "status": 200,
+      "body": [
+        [
+          "aGSK7djz_mP0ewoLvtQOlC",
+          "8eGecYK2ak2678M0_MO46T",
+          6,
+          "1795534854926423",
+          "1796031736391009",
+          [
+            "example-app.test",
+            "example-app.test provides hosted Hocuspocus collaboration servers for Tiptap rich text editors across React, Next.js, Vue, plain JavaScript, and Bubble. Operated by Example Labs BV and hosted in Germany (EU), the platform enables real-time multiplayer editing, live cursors, signed document webhooks, and AI agent integration via MCP.",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "Managed Hocuspocus collaboration for any Tiptap editor.",
+            [
+              "Data Privacy",
+              "Open Portability",
+              "Developer Empowerment",
+              "Accessibility"
+            ],
+            [
+              "Architectural Geometry",
+              "Engineered Precision",
+              "Monochromatic Canvas",
+              "Clinical Clarity",
+              "Modular Order"
+            ],
+            [
+              "Pragmatic",
+              "Technical",
+              "Direct",
+              "Helpful"
+            ],
+            [
+              "Manrope"
+            ],
+            [
+              [
+                "#2563eb",
+                null,
+                [
+                  5,
+                  1
+                ]
+              ],
+              [
+                "#111827",
+                null,
+                [
+                  7
+                ]
+              ],
+              [
+                "#f3f4f6"
+              ],
+              [
+                "#ffffff",
+                null,
+                [
+                  8
+                ]
+              ]
+            ],
+            "https://example.test/",
+            null,
+            null,
+            4,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            [
+              null,
+              2,
+              1,
+              2,
+              2,
+              1,
+              2,
+              2,
+              2
+            ],
+            null,
+            null,
+            null,
+            "en-US",
+            [
+              [
+                "Manrope",
+                700,
+                1,
+                215
+              ],
+              [
+                "Courier New",
+                700,
+                1,
+                6
+              ],
+              [
+                "Manrope",
+                400,
+                2,
+                952
+              ],
+              [
+                "Courier New",
+                400,
+                2,
+                33
+              ]
+            ],
+            [
+              [
+                [
+                  "b85RgS1GzlE2Y8IG2mLO7H",
+                  null,
+                  null,
+                  "Managed Hocuspocus Collaboration Hosting",
+                  "Managed real-time collaboration backend for Tiptap rich-text editors supporting React, Vue, Next.js, plain JS, and Bubble, featuring live cursors, presence, and Yjs CRDT synchronization.",
+                  null,
+                  null,
+                  null,
+                  "1796029819104611",
+                  "1796029819104611",
+                  2,
+                  null,
+                  1
+                ],
+                [
+                  "aab5IOomQnldbXa-Ub54MK",
+                  null,
+                  null,
+                  "Document Webhooks & Content API",
+                  "Automated document snapshot webhooks in HTML and JSON formats along with a REST Content API to read, write, update, and persist live collaborative documents directly to external databases.",
+                  null,
+                  null,
+                  null,
+                  "1796029819104623",
+                  "1796029819104623",
+                  2,
+                  null,
+                  1
+                ],
+                [
+                  "9LsswokW9xQ2PeFqg2SkK9",
+                  null,
+                  null,
+                  "Hosted MCP Server for AI Agents",
+                  "A hosted Model Context Protocol (MCP) server enabling AI tools and agents to inspect, read, create, and update live collaborative Tiptap documents in real time.",
+                  null,
+                  null,
+                  null,
+                  "1796029819104625",
+                  "1796029819104625",
+                  2,
+                  null,
+                  1
+                ]
+              ],
+              [],
+              4
+            ],
+            null,
+            [
+              null,
+              null,
+              null,
+              [
+                [
+                  "8_ckyPAtHD8fwOguPjOkSK",
+                  "image/png"
+                ]
+              ]
+            ],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              "user@example.test"
+            ],
+            "ExampleApp provides a hosted Hocuspocus real-time collaboration server, document webhooks, REST API, and MCP server for Tiptap editors across React, Next.js, Vue, plain JS, and Bubble."
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetAccount",
+      "status": 200,
+      "body": [
+        "8eGecYK2ak2678M0_MO46T",
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          1,
+          [
+            [
+              "20251106",
+              1,
+              "1795534860381486"
+            ]
+          ],
+          1,
+          2,
+          2,
+          null,
+          null,
+          null,
+          null,
+          null,
+          1,
+          null,
+          null,
+          null,
+          "en-US"
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "aSJXbgrgYp8fxhxdrz4_2f",
+            2,
+            "1796030343088716",
+            "1796030345805487",
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                "Eliminate backend infrastructure overhead for Tiptap rich-text collaboration. Get EU-hosted Hocuspocus servers featuring Yjs sync, live cursors, signed webhooks, and native MCP support.",
+                [
+                  "91Mz6_Oj5634a3uElUM_nO",
+                  "b2Q13c3otnceoFEDw2HO7e",
+                  "bYKkbIEHTIa48e8r7zPkWm",
+                  "aq8iewvXchSf0awi6yqkFf"
+                ],
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                3,
+                null,
+                [
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  [
+                    [
+                      1,
+                      [
+                        "Manrope",
+                        null,
+                        44,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        20,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#ffffff"
+                      ],
+                      [
+                        "#2563eb",
+                        "#2563eb",
+                        0.12
+                      ]
+                    ],
+                    [
+                      4,
+                      [
+                        "Manrope",
+                        null,
+                        32,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        14,
+                        "#ffffff"
+                      ],
+                      [
+                        "#111827",
+                        "#111827",
+                        0.12
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  null,
+                  2,
+                  1,
+                  2,
+                  2,
+                  1,
+                  2,
+                  2,
+                  2
+                ],
+                [
+                  2,
+                  "Eliminate backend infrastructure overhead for Tiptap rich-text collaboration. Get EU-hosted Hocuspocus servers featuring Yjs sync, live cursors, signed webhooks, and native MCP support."
+                ],
+                [
+                  [
+                    "Frontend engineers and full-stack developers integrating rich-text collaboration into React, Next.js, or Vue applications."
+                  ],
+                  [
+                    "Technical founders and CTOs seeking hosted EU infrastructure to eliminate backend WebSocket maintenance without lock-in."
+                  ]
+                ],
+                null,
+                8,
+                2,
+                null,
+                null,
+                [
+                  "Managed Hocuspocus Backend Without Lock-In",
+                  "Deploy production-ready Yjs synchronization, live cursors, and AI agent webhooks in under five minutes with complete data portability."
+                ],
+                null,
+                null,
+                [
+                  [
+                    "A sleek dark-mode code editor UI graphic featuring glowing multi-user collaboration cursors and neon cyan syntax highlighting on a subtle dark glass grid background.",
+                    [],
+                    "Stop Hosting WebSocket Infrastructure",
+                    "Deploy EU-hosted Hocuspocus for Tiptap with Yjs sync and zero vendor lock-in.",
+                    "Start free",
+                    1,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Place the server architecture visual onto a modern dark studio backdrop with soft indigo backlighting and clean technical wireframe overlays.",
+                    [],
+                    "German-Hosted EU Servers",
+                    "GDPR-compliant infrastructure featuring signed webhooks and complete data portability.",
+                    "Learn More",
+                    4,
+                    2
+                  ],
+                  [
+                    "Use as-is. Crop tightly on the interactive editor component UI showing multi-user cursor tags and state indicators on a clean dark interface background.",
+                    [],
+                    "Zero-Latency Yjs Sync",
+                    "Out-of-the-box live cursors and document state synchronization for React and Vue.",
+                    "Explore Specs",
+                    4,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Place the API integration schematic into a developer workspace scene with glowing terminal accent lines highlighting automated AI node connections.",
+                    [],
+                    "Native MCP & AI Webhooks",
+                    "Stream real-time document updates into AI agent workflows with zero backend overhead.",
+                    "Start free",
+                    4,
+                    2
+                  ]
+                ],
+                [
+                  null,
+                  "Developer launch campaign for example-app.test: managed Hocuspocus collaboration servers for Tiptap editors, hosted in Germany (EU) with zero vendor lock-in, live cursors, signed webhooks, and MCP support. Tone: pragmatic, technical, direct, no hype. CTA: Start free at example-app.test.",
+                  [
+                    [
+                      "b85RgS1GzlE2Y8IG2mLO7H",
+                      null,
+                      null,
+                      "Managed Hocuspocus Collaboration Hosting",
+                      "Managed real-time collaboration backend for Tiptap rich-text editors supporting React, Vue, Next.js, plain JS, and Bubble, featuring live cursors, presence, and Yjs CRDT synchronization.",
+                      null,
+                      null,
+                      null,
+                      "1796029819104611",
+                      "1796029819104611",
+                      2,
+                      null,
+                      1
+                    ]
+                  ],
+                  null,
+                  2
+                ],
+                "Promote a new product"
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "aTXNQBv0krG12CbSxex4xG",
+            2,
+            "1796029848820292",
+            "1796029852235734",
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                "Celebrate the global community of creators shaping the future of real-time software. By focusing on shared values of privacy, open portability, and technical autonomy, this campaign builds a lasting connection with modern engineering teams.",
+                [
+                  "8y_JaAJtRne12wPxUXw4n0",
+                  "96wYwpIEuefe-YZG54-ksR",
+                  "bL_YMXrRbzQ1O-9oIzB4Zz",
+                  "b-n_dnamySya7V_SU3V4Ol"
+                ],
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                null,
+                [
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  [
+                    [
+                      1,
+                      [
+                        "Manrope",
+                        null,
+                        48,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        20,
+                        "#2563eb"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#ffffff"
+                      ],
+                      [
+                        "#2563eb",
+                        "#111827",
+                        0.05
+                      ]
+                    ],
+                    [
+                      3,
+                      [
+                        "Manrope",
+                        null,
+                        32,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        14,
+                        "#ffffff"
+                      ],
+                      [
+                        "#2563eb",
+                        "#111827",
+                        0.05
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  null,
+                  2,
+                  1,
+                  2,
+                  2,
+                  1,
+                  2,
+                  2,
+                  2
+                ],
+                [
+                  4,
+                  "Celebrate the global community of creators shaping the future of real-time software. By focusing on shared values of privacy, open portability, and technical autonomy, this campaign builds a lasting connection with modern engineering teams."
+                ],
+                [
+                  [
+                    "Full-stack developers, software architects, and engineering leaders building real-time collaborative tools who prioritize privacy, open standards, and high-performance infrastructure."
+                  ]
+                ],
+                null,
+                2,
+                1,
+                null,
+                null,
+                [
+                  "Built for Developers Who Build Together",
+                  "Empowering engineering teams with hosted EU infrastructure that keeps real-time collaborative editing fast, private, and fully open."
+                ],
+                null,
+                null,
+                [
+                  [
+                    "A wide cinematic shot of a modern, open-plan software engineering hub in Berlin at twilight. A diverse group of developers collaborate around a desk, looking at real-time architecture diagrams.",
+                    [],
+                    "Built for Devs Who Build Together",
+                    "Discover how open standards and EU hosting keep real-time apps fast and private.",
+                    "Swipe to Explore",
+                    1,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Extract the server hardware unit from image 0 and place it in a sunlit, high-tech engineering workshop in Amsterdam surrounded by blueprints and system architects.",
+                    [],
+                    "Keep Your Code Truly Autonomous",
+                    "No vendor lock-in. Full data sovereignty hosted on high-performance EU infrastructure.",
+                    "Learn More",
+                    3,
+                    2
+                  ],
+                  [
+                    "Use as-is. Focus on the engineer examining real-time synchronization metrics on a laptop screen with clear data visualizations.",
+                    [],
+                    "Sub-Millisecond Multi-User Sync",
+                    "Scale real-time collaborative editing effortlessly with zero performance compromises.",
+                    "See Performance",
+                    3,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Place the core infrastructure module from image 0 inside an open-source developer summit stage setup, illuminated by ambient indigo lighting and soft background screens.",
+                    [],
+                    "Own Your Real-Time Future",
+                    "Join thousands of creators shaping privacy-first, open-portability software worldwide.",
+                    "Get Started Now",
+                    3,
+                    2
+                  ]
+                ],
+                [
+                  null,
+                  "Generate an evergreen branding campaign to showcase the 'Soul' of the business. Focus: - Lifestyle & Values: Use the business profile to highlight the brand's mission, lifestyle, values, and identity. - Imagery: Favor broad, people-focused lifestyle images \u2014 customers, community, or the brand in aspirational real-world settings. Avoid close-ups, product detail shots, and studio photography. - Narrative: Create a story that builds a long-term emotional connection with the target audience. "
+                ],
+                "Increase brand awareness"
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "9RCiLxgrb7U9_P0xCi_k07",
+            2,
+            "1796029848828438",
+            "1796029851641375",
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                "As engineering teams finalize their Q1 product roadmaps, skip building complex WebSocket infrastructure from scratch. Upgrade your Tiptap editors with hosted Hocuspocus collaboration servers for instant multiplayer capabilities, live cursors, and secure EU hosting.",
+                [
+                  "aNAq1Mp3zaraZAJbg07_WM",
+                  "8lvoVtMn9SkaUSi5XjPkN6",
+                  "8_GKTNliEre9ho-XNVI429",
+                  "8uEWNRumigx4IucpIPkk7X"
+                ],
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                null,
+                [
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  [
+                    [
+                      1,
+                      [
+                        "Manrope",
+                        null,
+                        52,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        20,
+                        "#2563eb"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#ffffff"
+                      ],
+                      [
+                        "#2563eb",
+                        "#2563eb",
+                        0.1
+                      ]
+                    ],
+                    [
+                      3,
+                      [
+                        "Manrope",
+                        null,
+                        32,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        18,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        14,
+                        "#2563eb"
+                      ],
+                      [
+                        "#f3f4f6",
+                        "#2563eb",
+                        0.1
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  null,
+                  2,
+                  1,
+                  2,
+                  2,
+                  1,
+                  2,
+                  2,
+                  2
+                ],
+                [
+                  3,
+                  "As engineering teams finalize their Q1 product roadmaps, skip building complex WebSocket infrastructure from scratch. Upgrade your Tiptap editors with hosted Hocuspocus collaboration servers for instant multiplayer capabilities, live cursors, and secure EU hosting."
+                ],
+                [
+                  [
+                    "CTOs, lead engineers, and full-stack developers finalizing Q1 product roadmaps and implementing Tiptap rich text editors."
+                  ]
+                ],
+                null,
+                9,
+                1,
+                null,
+                null,
+                [
+                  "Ship Real-Time Editors in Q1",
+                  "Deploy fully managed Hocuspocus infrastructure in under five minutes to instantly unlock real-time collaboration with zero WebSocket server maintenance."
+                ],
+                null,
+                null,
+                [
+                  [
+                    "A sleek modern developer workspace featuring glowing code monitors with Q1 roadmap timelines, subtle ambient neon lighting, and high-tech minimalist desk aesthetics.",
+                    [],
+                    "Ship Real-Time Editors in Q1",
+                    "Finalizing your roadmap? Don't let WebSocket infrastructure stall your team.",
+                    null,
+                    1,
+                    2
+                  ],
+                  [
+                    "Recontextualize: A dashboard view of a Tiptap rich text editor displaying live multi-user avatars, glowing color-coded multiplayer cursors, and active collaboration metrics against a clean dark-mode UI background.",
+                    [],
+                    "Skip the In-House Backend Sprint",
+                    "Building multiplayer from scratch takes months. Deploy Hocuspocus in under 5 minutes.",
+                    null,
+                    3,
+                    2
+                  ],
+                  [
+                    "Use as-is. A crisp diagram showcasing hosted Hocuspocus server architecture with encrypted EU hosting and zero-maintenance sync pipelines.",
+                    [],
+                    "Zero Server Maintenance Needed",
+                    "Fully managed infrastructure with secure EU hosting and instant WebSocket scaling.",
+                    null,
+                    3,
+                    2
+                  ],
+                  [
+                    "Recontextualize: An engineering leader at a sleek tech workstation reviewing live collaboration analytics and successfully launching a new feature sprint.",
+                    [],
+                    "Launch Multiplayer This Quarter",
+                    "Unlock instant live collaboration for Tiptap today without burning engineering cycles.",
+                    "Deploy Now",
+                    3,
+                    2
+                  ]
+                ],
+                [
+                  null,
+                  "The current date is 11/30/2026. Identify one upcoming marketing moment within the next 60 days that aligns with the brand's core values and product catalog (e.g., major holidays, awareness months, or seasonal transitions). Instructions: - Goal: Create a connection between the seasonal event and the brand's 'Evergreen' identity. - Tone: Ensure the campaign angle feels timely but not just opportunistic, referring only to events that are relevant to the brand and audience."
+                ],
+                "Attract new customers"
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "abZHCM7Y8lf4uHJSOXMkTJ",
+            2,
+            "1796029848894275",
+            "1796029851767145",
+            [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                "Eliminate the overhead of self-hosting multiplayer WebSocket servers. Grounded in engineered precision and hosted strictly in Germany, example-app.test delivers turnkey Hocuspocus collaboration for Tiptap with complete data portability and zero vendor lock-in.",
+                [
+                  "9JHT3J4qw6-feOUPSXk49N",
+                  "9KMTes1k0cC4McC1IMckGR",
+                  "8tEio7GaPiy8SkpaGiQ_we",
+                  "b_msFO_MaQT5e5XJ8k7OTr"
+                ],
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                null,
+                [
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  [
+                    [
+                      1,
+                      [
+                        "Manrope",
+                        null,
+                        48,
+                        "#ffffff"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        20,
+                        "#f3f4f6"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        16,
+                        "#ffffff"
+                      ],
+                      [
+                        "#2563eb",
+                        "#2563eb",
+                        0.1
+                      ]
+                    ],
+                    [
+                      3,
+                      [
+                        "Manrope",
+                        null,
+                        32,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        18,
+                        "#111827"
+                      ],
+                      [
+                        "Manrope",
+                        null,
+                        14,
+                        "#2563eb"
+                      ],
+                      [
+                        "#f3f4f6",
+                        "#2563eb",
+                        0.1
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  null,
+                  2,
+                  1,
+                  2,
+                  2,
+                  1,
+                  2,
+                  2,
+                  2
+                ],
+                [
+                  5,
+                  "Eliminate the overhead of self-hosting multiplayer WebSocket servers. Grounded in engineered precision and hosted strictly in Germany, example-app.test delivers turnkey Hocuspocus collaboration for Tiptap with complete data portability and zero vendor lock-in."
+                ],
+                [
+                  [
+                    "Full-stack developers and software architects building real-time collaborative apps with Tiptap who want to avoid WebSocket server maintenance."
+                  ],
+                  [
+                    "CTOs and engineering managers at GDPR-sensitive SaaS companies looking for compliant, hosted real-time editing infrastructure."
+                  ]
+                ],
+                null,
+                2,
+                1,
+                null,
+                null,
+                [
+                  "Managed Hocuspocus Infrastructure with EU Privacy",
+                  "Deploy production-ready multiplayer editing in minutes with German-hosted servers and complete open data portability."
+                ],
+                null,
+                null,
+                [
+                  [
+                    "A visual abstract of glowing digital data nodes connected across a dark network matrix background with clean German precision aesthetics.",
+                    [],
+                    "Stop Hosting WebSocket Servers",
+                    "Self-hosting Hocuspocus drains dev cycles. Here is a better way.",
+                    "Swipe to Explore",
+                    1,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Place the Hocuspocus connection dashboard UI snippet against a dark brushed-metal server rack background with subtle status LEDs.",
+                    [],
+                    "Zero Server Maintenance Overhead",
+                    "Turnkey multiplayer collaboration for Tiptap without managing infrastructure.",
+                    "Learn More",
+                    3,
+                    2
+                  ],
+                  [
+                    "Use as-is. Crop closely onto the code architecture diagram showcasing end-to-end data encryption and connection metrics.",
+                    [],
+                    "Strict German GDPR Compliance",
+                    "Hosted entirely in Frankfurt with zero vendor lock-in and complete data portability.",
+                    "See Specs",
+                    3,
+                    2
+                  ],
+                  [
+                    "Recontextualize: Position the API connection modal inside a sleek dark-mode IDE window against an architectural blueprint background.",
+                    [],
+                    "Deploy Production Real-Time Editing",
+                    "Integrate hosted multiplayer editing into your Tiptap stack in under 5 minutes.",
+                    "Get Started Now",
+                    3,
+                    2
+                  ]
+                ],
+                [
+                  null,
+                  "Generate an evergreen campaign that showcases what sets the business apart from the competition. Focus: - Differentiation: Use the business profile to identify and amplify the brand's unique selling points, signature style, or distinctive approach. - Imagery: Favor close-up detail shots that highlight craftsmanship, quality, textures, or distinctive brand elements that competitors can't replicate, if there are any. Avoid broad lifestyle scenes and people-focused photography. Make sure the imagery is taken from existing images; do not hallucinate products. - Narrative: Create a story that positions the brand as the clear, confident choice \u2014 without directly naming or attacking competitors. "
+                ],
+                "Attract new customers"
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "bYKkbIEHTIa48e8r7zPkWm",
+            4,
+            "1796030351212321",
+            "1796030403002226",
+            [
+              "Zero-Latency Yjs Sync",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                [
+                  [
+                    "bqKfuqk_XYwdLPoJbw4Onc",
+                    2,
+                    "Out-of-the-box live cursors and document state synchronization for React and Vue.",
+                    "Use as-is. Crop tightly on the interactive editor component UI showing multi-user cursor tags and state indicators on a clean dark interface background.",
+                    "1796030351195470",
+                    "1796030402988974",
+                    "1796030353498485",
+                    null,
+                    null,
+                    [
+                      [
+                        null,
+                        null,
+                        [
+                          "A tight, macro crop of a modern, dark-mode document editor interface. Set against a deep charcoal background, the scene features dynamic real-time collaboration elements. Vibrant neon cursors in cyan, magenta, and amber cut through the workspace, each topped with a smooth, colored tag chip. Delicate, semi-transparent highlight blocks show active selections across the dark canvas. The top edge showcases a minimalist UI toolbar featuring abstract geometric formatting icons, stacked circular avatar silhouettes with glowing green status badges, and a subtle pulsing sync dot indicating live connectivity.",
+                          [
+                            "bcftbXedcyU6lYphL1x47C",
+                            "image/png"
+                          ]
+                        ]
+                      ],
+                      null,
+                      [
+                        "Zero-Latency Yjs Sync",
+                        null,
+                        [
+                          "Manrope",
+                          25,
+                          31,
+                          "#FFFFFFFF"
+                        ]
+                      ],
+                      [
+                        "Out-of-the-box live cursors and document state synchronization for React and Vue.",
+                        null,
+                        [
+                          "Manrope",
+                          14,
+                          21,
+                          "#F3F4F6FF"
+                        ]
+                      ],
+                      [
+                        "Explore Specs",
+                        1
+                      ],
+                      null,
+                      null,
+                      [
+                        "8v-E32VVSsbdWVszTI7_Wp",
+                        "image/png"
+                      ],
+                      null,
+                      null,
+                      null,
+                      null,
+                      2,
+                      null,
+                      null,
+                      null,
+                      null,
+                      [
+                        [
+                          "atLjtok97N_3L4EEWpqkL_",
+                          "text/html; charset=utf-8"
+                        ],
+                        null,
+                        [
+                          "bcftbXedcyU6lYphL1x47C",
+                          "image/png"
+                        ]
+                      ]
+                    ],
+                    null,
+                    4
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "aq8iewvXchSf0awi6yqkFf",
+            4,
+            "1796030351745108",
+            "1796030399610848",
+            [
+              "Native MCP & AI Webhooks",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                [
+                  [
+                    "biYmG_q7mbe2JTt304c4kr",
+                    2,
+                    "Stream real-time document updates into AI agent workflows with zero backend overhead.",
+                    "Recontextualize: Place the API integration schematic into a developer workspace scene with glowing terminal accent lines highlighting automated AI node connections.",
+                    "1796030351729014",
+                    "1796030399596970",
+                    "1796030354410166",
+                    null,
+                    null,
+                    [
+                      [
+                        null,
+                        null,
+                        [
+                          "A sleek developer workstation is bathed in moody dark blue and cyan ambient lighting. A large curved monitor displays a floating, translucent network diagram composed of glowing geometric nodes. Luminous, electric-blue accent lines radiate from the screen, tracing abstract circuit paths across the dark wooden desk and surrounding gear. These glowing strands seamlessly connect floating holographic spheres that pulse gently at key network junctions. The atmosphere is high-tech and immersive, blending the digital schematic directly into the physical workspace to visually convey automated, real-time connections in a futuristic environment.",
+                          [
+                            "bKy8seY8vZV1LVuBjQP4w4",
+                            "image/png"
+                          ]
+                        ]
+                      ],
+                      null,
+                      [
+                        "Native MCP & AI Webhooks",
+                        null,
+                        [
+                          "Manrope",
+                          24,
+                          30,
+                          "#FFFFFFFF"
+                        ]
+                      ],
+                      [
+                        "Stream real-time document updates into AI agent workflows with zero backend overhead.",
+                        null,
+                        [
+                          "Manrope",
+                          13,
+                          19,
+                          "#F3F4F6FF"
+                        ]
+                      ],
+                      [
+                        "Start free",
+                        1
+                      ],
+                      null,
+                      null,
+                      [
+                        "96MZbMDJcpT0ozgHvii_KY",
+                        "image/png"
+                      ],
+                      null,
+                      null,
+                      null,
+                      null,
+                      2,
+                      null,
+                      null,
+                      null,
+                      null,
+                      [
+                        [
+                          "aEMJRb3_urS1pmlpBxfOyK",
+                          "text/html; charset=utf-8"
+                        ],
+                        null,
+                        [
+                          "bKy8seY8vZV1LVuBjQP4w4",
+                          "image/png"
+                        ]
+                      ]
+                    ],
+                    null,
+                    4
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "b2Q13c3otnceoFEDw2HO7e",
+            4,
+            "1796030348632618",
+            "1796030389800953",
+            [
+              "German-Hosted EU Servers",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                [
+                  [
+                    "99s3a7sZN1X3bE1MbGyOno",
+                    2,
+                    "GDPR-compliant infrastructure featuring signed webhooks and complete data portability.",
+                    "Recontextualize: Place the server architecture visual onto a modern dark studio backdrop with soft indigo backlighting and clean technical wireframe overlays.",
+                    "1796030348617391",
+                    "1796030389785978",
+                    "1796030351332573",
+                    null,
+                    null,
+                    [
+                      [
+                        null,
+                        null,
+                        [
+                          "A sleek, dark studio background illuminated by a soft indigo glow. In the center, a translucent 3D server architecture model floats gracefully, featuring interconnected glass nodes and glowing cyan data streams. Radiant, colorful light pointers orbit the structure, visualizing real-time activity and connection. Clean, minimalist geometric wireframe grid lines overlay the composition, casting subtle reflections on polished surfaces. The overall aesthetic is ultra-modern, high-tech, and atmospheric, showcasing seamless digital infrastructure with cinematic depth of field and vibrant blue and purple accents.",
+                          [
+                            "9VRaw8S8xBA0mxzR8lXOau",
+                            "image/png"
+                          ]
+                        ]
+                      ],
+                      null,
+                      [
+                        "German-Hosted EU Servers",
+                        null,
+                        [
+                          "Manrope",
+                          22,
+                          28,
+                          "#FFFFFFFF"
+                        ]
+                      ],
+                      [
+                        "GDPR-compliant infrastructure featuring signed webhooks and complete data portability.",
+                        null,
+                        [
+                          "Manrope",
+                          13,
+                          19,
+                          "#F3F4F6FF"
+                        ]
+                      ],
+                      [
+                        "Learn More",
+                        1
+                      ],
+                      null,
+                      null,
+                      [
+                        "8L9VvPAkvv7dLIFgZnwkQ5",
+                        "image/png"
+                      ],
+                      null,
+                      null,
+                      null,
+                      null,
+                      2,
+                      null,
+                      null,
+                      null,
+                      null,
+                      [
+                        [
+                          "b6McE3l8UF2fMOeG1pSOD9",
+                          "text/html; charset=utf-8"
+                        ],
+                        null,
+                        [
+                          "9VRaw8S8xBA0mxzR8lXOau",
+                          "image/png"
+                        ]
+                      ]
+                    ],
+                    null,
+                    4
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "GetBusinessItems",
+      "status": 200,
+      "body": [
+        [
+          [
+            "aGSK7djz_mP0ewoLvtQOlC",
+            "91Mz6_Oj5634a3uElUM_nO",
+            4,
+            "1796030350660177",
+            "1796030400326505",
+            [
+              "Stop Hosting WebSocket Infrastructure",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              [
+                [
+                  [
+                    "8Z4zM-fdeMa756maQ7QOYd",
+                    2,
+                    "Deploy EU-hosted Hocuspocus for Tiptap with Yjs sync and zero vendor lock-in.",
+                    "A sleek dark-mode code editor UI graphic featuring glowing multi-user collaboration cursors and neon cyan syntax highlighting on a subtle dark glass grid background.",
+                    "1796030350643817",
+                    "1796030400313576",
+                    "1796030353347444",
+                    null,
+                    null,
+                    [
+                      [
+                        null,
+                        null,
+                        [
+                          "A sleek, futuristic dark-mode application window floats over a subtle, dark glass grid background. Inside the window frame, abstract glowing horizontal neon-cyan and purple rounded bars represent UI elements. Multiple vibrant, neon-glowing multi-user cursors\u2014colored electric cyan, hot pink, and bright yellow\u2014are scattered across the interface, casting soft trailing halos and light paths. The visual style relies on glassmorphism, deep contrast, and luminous accents to convey real-time multiplayer activity in a clean, high-tech environment.",
+                          [
+                            "bfinK9lU_kf7CIL_bvjkfD",
+                            "image/png"
+                          ]
+                        ]
+                      ],
+                      null,
+                      [
+                        "Stop Hosting WebSocket Infrastructure",
+                        null,
+                        [
+                          "Manrope",
+                          22,
+                          28,
+                          "#FFFFFFFF"
+                        ]
+                      ],
+                      [
+                        "Deploy EU-hosted Hocuspocus for Tiptap with Yjs sync and zero vendor lock-in.",
+                        null,
+                        [
+                          "Manrope",
+                          13,
+                          19,
+                          "#F3F4F6FF"
+                        ]
+                      ],
+                      [
+                        "Start free",
+                        1
+                      ],
+                      null,
+                      null,
+                      [
+                        "8B1QZug2Xop4zyjBdWC_v5",
+                        "image/png"
+                      ],
+                      null,
+                      null,
+                      null,
+                      null,
+                      2,
+                      null,
+                      null,
+                      null,
+                      null,
+                      [
+                        [
+                          "8eUFwFQZU3ybcHa5QnXOdJ",
+                          "text/html; charset=utf-8"
+                        ],
+                        null,
+                        [
+                          "bfinK9lU_kf7CIL_bvjkfD",
+                          "image/png"
+                        ]
+                      ]
+                    ],
+                    null,
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    }
+  ]
+}

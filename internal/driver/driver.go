@@ -109,10 +109,40 @@ type GotoResult struct {
 	Screenshot string `json:"screenshot"`
 }
 
+// DefaultFailurePhrases match Pomelli error banners/toasts/dialogs only,
+// never arbitrary marketing copy or creative headlines.
+var DefaultFailurePhrases = []string{
+	"failed to generate",
+	"generation failed",
+	"something went wrong",
+	"high demand",
+	"try again later",
+	"unable to generate",
+	"couldn't generate",
+	"could not generate",
+}
+
+// ClickOptions controls disambiguation and safety guards for ClickTextWithOptions.
+type ClickOptions struct {
+	Index           int  // 0-based candidate index; < 0 requires unambiguous match
+	AllowGlobalMenu bool // allow clicking top-bar account overflow / destructive items
+}
+
+// ClickCandidate describes one visible match returned when ClickText is ambiguous.
+type ClickCandidate struct {
+	Index int    `json:"index"`
+	Tag   string `json:"tag"`
+	Text  string `json:"text"`
+	Aria  string `json:"aria,omitempty"`
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+}
+
 // ClickResult is returned by ClickText.
 type ClickResult struct {
 	Clicked    string `json:"clicked"`
 	Matches    int    `json:"matches"`
+	Index      int    `json:"index"`
 	Via        string `json:"via"`
 	Screenshot string `json:"screenshot"`
 }
@@ -142,8 +172,9 @@ type TypeResult struct {
 
 // WaitResult is returned by WaitIdle.
 type WaitResult struct {
-	Idle       bool   `json:"idle"`
-	Screenshot string `json:"screenshot"`
+	Idle              bool   `json:"idle"`
+	CatalogGenerating bool   `json:"catalog_generating,omitempty"`
+	Screenshot        string `json:"screenshot"`
 }
 
 // ReadPageResult is returned by ReadPage.
@@ -162,15 +193,18 @@ type DNAResult struct {
 
 // CampaignResult is returned by CreateCampaign.
 type CampaignResult struct {
-	OK              bool          `json:"ok"`
-	Error           string        `json:"error,omitempty"`
-	CampaignReached bool          `json:"campaign_reached"`
-	Idle            bool          `json:"idle"`
-	FailedDetected  bool          `json:"failed_detected"`
-	URL             string        `json:"url"`
-	Body            string        `json:"body,omitempty"`
-	Screenshot      string        `json:"screenshot,omitempty"`
-	Status          *StatusResult `json:"status,omitempty"`
+	OK                bool          `json:"ok"`
+	Error             string        `json:"error,omitempty"`
+	CampaignID        string        `json:"campaign_id,omitempty"`
+	CampaignReached   bool          `json:"campaign_reached"`
+	Idle              bool          `json:"idle"`
+	CatalogGenerating bool          `json:"catalog_generating,omitempty"`
+	FailedDetected    bool          `json:"failed_detected"`
+	FailureMessage    string        `json:"failure_message,omitempty"`
+	URL               string        `json:"url"`
+	Body              string        `json:"body,omitempty"`
+	Screenshot        string        `json:"screenshot,omitempty"`
+	Status            *StatusResult `json:"status,omitempty"`
 }
 
 // ShotResult is returned by Shot.
@@ -232,11 +266,13 @@ func EvaluateStatusWithSignals(pageURL, title, bodyText string, sig PageSignals)
 	pomelliInfo, onPomelli := ParsePomelliURL(pageURL)
 	isLoginHost := host == "accounts.google.com"
 	isAboutPage := onPomelli && pomelliInfo.IsAbout
+	workspaceRoute := onPomelli && isWorkspaceSubpath(pomelliInfo.SubPath)
+	authenticatedEvidence := workspaceRoute || (onPomelli && pomelliInfo.IsOnboarding) || sig.HasWorkspaceUI || sig.HasOnboardingInput
 
 	needsLogin := isLoginHost || isAboutPage ||
-		strings.Contains(bodyLC, "sign in") ||
-		strings.Contains(bodyLC, "use your google account") ||
-		strings.Contains(bodyLC, "let's get started")
+		(!authenticatedEvidence && (strings.Contains(bodyLC, "sign in") ||
+			strings.Contains(bodyLC, "use your google account") ||
+			strings.Contains(bodyLC, "let's get started")))
 
 	geoBlocked := strings.Contains(bodyLC, "not available in your country") ||
 		strings.Contains(bodyLC, "isn't available") ||
@@ -246,7 +282,6 @@ func EvaluateStatusWithSignals(pageURL, title, bodyText string, sig PageSignals)
 
 	profileState := ProfileStateUnknown
 	if ready {
-		workspaceRoute := isWorkspaceSubpath(pomelliInfo.SubPath)
 		switch {
 		case pomelliInfo.IsOnboarding:
 			profileState = ProfileStateOnboarding
@@ -406,10 +441,39 @@ func pageSignals(p *rod.Page) PageSignals {
 			_ = json.Unmarshal(raw, &sig)
 		}
 	}
-	if v, err := p.Eval(busyCheckJS, DefaultBusyPhrases); err == nil {
+	u, _, _ := pageURLAndTitle(p)
+	includeSidebar := strings.Contains(strings.ToLower(u), "/catalog")
+	if v, err := p.Eval(busyCheckJS, DefaultBusyPhrases, includeSidebar); err == nil {
 		sig.IsBusy = v.Value.Bool()
 	}
 	return sig
+}
+
+func sidebarCatalogGenerating(p *rod.Page) bool {
+	v, err := p.Eval(sidebarCatalogBusyJS)
+	if err != nil {
+		return false
+	}
+	return v.Value.Bool()
+}
+
+func detectFailureBannerOnPage(p *rod.Page) (bool, string) {
+	v, err := p.Eval(detectFailureBannerJS, DefaultFailurePhrases)
+	if err != nil {
+		return false, ""
+	}
+	var out struct {
+		Failed  bool   `json:"failed"`
+		Message string `json:"message"`
+	}
+	raw, err := json.Marshal(v.Value.Val())
+	if err != nil {
+		return false, ""
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return false, ""
+	}
+	return out.Failed, out.Message
 }
 
 func (c *Client) statusOnPage(p *rod.Page, account int, res *StatusResult) error {
@@ -537,17 +601,26 @@ func (c *Client) Goto(ctx context.Context, rawURL string) (GotoResult, error) {
 }
 
 func clickTextOnPage(ctx context.Context, p *rod.Page, text string) (ClickResult, error) {
+	return clickTextOnPageWithOpts(ctx, p, text, ClickOptions{Index: -1})
+}
+
+func clickTextOnPageWithOpts(ctx context.Context, p *rod.Page, text string, opts ClickOptions) (ClickResult, error) {
 	if strings.TrimSpace(text) == "" {
 		return ClickResult{}, errors.New("click text must not be empty")
 	}
-	v, err := p.Eval(clickTextJS, text)
+	v, err := p.Eval(clickTextJS, text, opts.Index, opts.AllowGlobalMenu)
 	if err != nil {
 		return ClickResult{}, fmt.Errorf("click %q: %w", text, err)
 	}
 	var outcome struct {
-		Clicked bool   `json:"clicked"`
-		Matches int    `json:"matches"`
-		Via     string `json:"via"`
+		Clicked    bool             `json:"clicked"`
+		Matches    int              `json:"matches"`
+		Index      int              `json:"index"`
+		Via        string           `json:"via"`
+		Blocked    string           `json:"blocked"`
+		Ambiguous  bool             `json:"ambiguous"`
+		OutOfRange bool             `json:"out_of_range"`
+		Candidates []ClickCandidate `json:"candidates"`
 	}
 	raw, err := json.Marshal(v.Value.Val())
 	if err != nil {
@@ -555,6 +628,23 @@ func clickTextOnPage(ctx context.Context, p *rod.Page, text string) (ClickResult
 	}
 	if err := json.Unmarshal(raw, &outcome); err != nil {
 		return ClickResult{}, err
+	}
+	if outcome.Blocked != "" {
+		return ClickResult{}, fmt.Errorf("refusing to click %s UI element matching %q (guarded to prevent destructive account/profile actions)", outcome.Blocked, text)
+	}
+	if outcome.Ambiguous {
+		var parts []string
+		for _, cand := range outcome.Candidates {
+			label := cand.Text
+			if label == "" {
+				label = cand.Aria
+			}
+			parts = append(parts, fmt.Sprintf("[%d] <%s> %q (aria=%q @%d,%d)", cand.Index, cand.Tag, label, cand.Aria, cand.X, cand.Y))
+		}
+		return ClickResult{}, fmt.Errorf("ambiguous click target %q matched %d elements; pass index (0..%d) or a more specific label: %s", text, outcome.Matches, outcome.Matches-1, strings.Join(parts, "; "))
+	}
+	if outcome.OutOfRange {
+		return ClickResult{}, fmt.Errorf("click index %d out of range for %q (%d matching elements)", opts.Index, text, outcome.Matches)
 	}
 	if !outcome.Clicked {
 		return ClickResult{}, fmt.Errorf("no visible element matching %q", text)
@@ -565,15 +655,21 @@ func clickTextOnPage(ctx context.Context, p *rod.Page, text string) (ClickResult
 	return ClickResult{
 		Clicked: text,
 		Matches: outcome.Matches,
+		Index:   outcome.Index,
 		Via:     outcome.Via,
 	}, nil
 }
 
 // ClickText clicks the visible element whose text or aria-label matches text.
 func (c *Client) ClickText(ctx context.Context, text string) (ClickResult, error) {
+	return c.ClickTextWithOptions(ctx, text, ClickOptions{Index: -1})
+}
+
+// ClickTextWithOptions clicks a visible element with optional disambiguation index and safety controls.
+func (c *Client) ClickTextWithOptions(ctx context.Context, text string, opts ClickOptions) (ClickResult, error) {
 	var res ClickResult
 	err := c.withPage(ctx, func(p *rod.Page) error {
-		r, err := clickTextOnPage(ctx, p, text)
+		r, err := clickTextOnPageWithOpts(ctx, p, text, opts)
 		if err != nil {
 			return err
 		}
@@ -853,7 +949,9 @@ func waitIdleOnPage(ctx context.Context, p *rod.Page, quietDur, timeout time.Dur
 	deadline := time.Now().Add(timeout)
 	var quietSince time.Time
 	for time.Now().Before(deadline) {
-		v, err := p.Eval(busyCheckJS, lowered)
+		u, _, _ := pageURLAndTitle(p)
+		includeSidebar := strings.Contains(strings.ToLower(u), "/catalog")
+		v, err := p.Eval(busyCheckJS, lowered, includeSidebar)
 		if err != nil {
 			return false, err
 		}
@@ -886,7 +984,11 @@ func (c *Client) WaitIdle(ctx context.Context, timeout time.Duration) (WaitResul
 		if err != nil {
 			return err
 		}
-		res = WaitResult{Idle: idle, Screenshot: shotPath}
+		res = WaitResult{
+			Idle:              idle,
+			CatalogGenerating: sidebarCatalogGenerating(p),
+			Screenshot:        shotPath,
+		}
 		return nil
 	})
 	return res, err
@@ -941,13 +1043,22 @@ func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult,
 	}
 	var res DNAResult
 	err = c.withAccountPage(ctx, account, func(p *rod.Page) error {
-		if err := p.Navigate(PomelliURL(account, "")); err != nil {
-			return err
-		}
-		_ = p.WaitLoad()
-		waitForHydration(ctx, p, 8*time.Second)
-		if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
-			return err
+		// If the tab is already on this account's /pomelli/onboarding page, do NOT re-navigate
+		// (re-navigating to /pomelli resets the onboarding SPA back to the "Let's go!" splash screen).
+		curURL, _, _ := pageURLAndTitle(p)
+		parsedCur, onCurPomelli := ParsePomelliURL(curURL)
+		alreadyOnboarding := onCurPomelli && parsedCur.Account == account && parsedCur.IsOnboarding
+		if !alreadyOnboarding {
+			if err := p.Navigate(PomelliURL(account, "")); err != nil {
+				return err
+			}
+			_ = p.WaitLoad()
+			waitForHydration(ctx, p, 8*time.Second)
+			if err := sleepCtx(ctx, 1500*time.Millisecond); err != nil {
+				return err
+			}
+		} else {
+			waitForHydration(ctx, p, 5*time.Second)
 		}
 
 		var st StatusResult
@@ -964,8 +1075,30 @@ func (c *Client) ExtractDNA(ctx context.Context, businessURL string) (DNAResult,
 		// Target the exact website input tagged by pageSignalsJS (or strict website-URL input
 		// fallback); never fall back to generic text inputs that could match unrelated fields.
 		const onboardingInputSel = "input[data-pomelli-onboarding-input='1'], input[type='url'], input[placeholder*='www.' i], input[placeholder*='http' i], input[placeholder*='website' i], input[placeholder*='example' i], input[aria-label*='website' i], input[aria-label*='url' i]"
+
+		// If Pomelli is showing the Welcome splash ("Let's go!") before the website input,
+		// advance past it automatically instead of failing with "no visible editable input found".
+		sig := pageSignals(p)
+		if !sig.HasOnboardingInput {
+			for _, cta := range []string{"Let's go!", "Let's go", "Get started"} {
+				if _, clickErr := clickTextOnPage(ctx, p, cta); clickErr == nil {
+					// Wait up to 6s for the website input to mount after dismissing the splash.
+					waitDeadline := time.Now().Add(6 * time.Second)
+					for time.Now().Before(waitDeadline) {
+						if pageSignals(p).HasOnboardingInput {
+							break
+						}
+						if err := sleepCtx(ctx, 300*time.Millisecond); err != nil {
+							return err
+						}
+					}
+					break
+				}
+			}
+		}
+
 		if _, err := fillFirstInputOnPage(ctx, p, businessURL, onboardingInputSel); err != nil {
-			return fmt.Errorf("onboarding website input not found (advance past the Welcome screen if shown): %w", err)
+			return fmt.Errorf("onboarding website input not found (even after checking the Welcome screen): %w", err)
 		}
 		if _, err := clickTextOnPage(ctx, p, "Continue"); err != nil {
 			if err := p.KeyActions().Type(input.Enter).Do(); err != nil {
@@ -1144,20 +1277,22 @@ func (c *Client) CreateCampaign(ctx context.Context, brief, aspectRatio string) 
 		if err != nil {
 			return err
 		}
-		bodyLC := strings.ToLower(body)
-		failedDetected := strings.Contains(bodyLC, "failed") || strings.Contains(bodyLC, "high demand")
+		failedDetected, failureMsg := detectFailureBannerOnPage(p)
 		shotPath, err := c.shotPage(p, "campaign")
 		if err != nil {
 			return err
 		}
 		res = CampaignResult{
-			OK:              campaignReached && !failedDetected,
-			CampaignReached: campaignReached,
-			Idle:            idleCampaign,
-			FailedDetected:  failedDetected,
-			URL:             u,
-			Body:            truncate(body, 2200),
-			Screenshot:      shotPath,
+			OK:                campaignReached && !failedDetected,
+			CampaignID:        ExtractCampaignIDFromURL(u),
+			CampaignReached:   campaignReached,
+			Idle:              idleCampaign,
+			CatalogGenerating: sidebarCatalogGenerating(p),
+			FailedDetected:    failedDetected,
+			FailureMessage:    failureMsg,
+			URL:               u,
+			Body:              truncate(body, 2200),
+			Screenshot:        shotPath,
 		}
 		return nil
 	})

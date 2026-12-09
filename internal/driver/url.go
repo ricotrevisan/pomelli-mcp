@@ -165,6 +165,24 @@ func IsPomelliAboutURL(rawURL string) bool {
 	return ok && parsed.IsAbout
 }
 
+// ExtractCampaignIDFromURL returns the campaign ID segment from a Pomelli campaign URL
+// such as https://labs.google.com/u/0/pomelli/campaigns/<campaignId>[/<creativeId>], or "".
+func ExtractCampaignIDFromURL(rawURL string) string {
+	parsed, ok := ParsePomelliURL(rawURL)
+	if !ok {
+		return ""
+	}
+	sub := strings.Trim(parsed.SubPath, "/")
+	parts := strings.Split(sub, "/")
+	if len(parts) >= 2 && strings.EqualFold(parts[0], "campaigns") {
+		id := strings.TrimSpace(parts[1])
+		if id != "" && !strings.EqualFold(id, "new") {
+			return id
+		}
+	}
+	return ""
+}
+
 // AllowAnyURLFromEnv reports whether POMELLI_ALLOW_ANY_URL is explicitly enabled.
 func AllowAnyURLFromEnv() bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("POMELLI_ALLOW_ANY_URL")))
