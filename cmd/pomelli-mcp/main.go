@@ -16,7 +16,7 @@ import (
 	"github.com/ricotrevisan/pomelli-mcp/internal/ops"
 )
 
-var version = "0.5.0-go"
+var version = "0.5.1-go"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

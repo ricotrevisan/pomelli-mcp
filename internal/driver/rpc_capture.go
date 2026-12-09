@@ -170,6 +170,8 @@ type trackedRPC struct {
 	status    int
 	timestamp string
 	fetched   bool
+	evicted   bool
+	canceled  bool
 	body      json.RawMessage
 	errStr    string
 }
@@ -186,16 +188,17 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 	}()
 
 	var (
-		mu      sync.Mutex
-		order   []proto.NetworkRequestID
-		tracked = make(map[proto.NetworkRequestID]*trackedRPC)
-		wg      sync.WaitGroup
-		closed  bool
+		mu         sync.Mutex
+		order      []proto.NetworkRequestID
+		tracked    = make(map[proto.NetworkRequestID]*trackedRPC)
+		reqMethods = make(map[proto.NetworkRequestID]string)
+		wg         sync.WaitGroup
+		closed     bool
 	)
 
 	fetchBody := func(rec *trackedRPC) {
 		mu.Lock()
-		if rec.fetched {
+		if rec.fetched || rec.canceled {
 			mu.Unlock()
 			return
 		}
@@ -209,6 +212,12 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
+			// Chrome evicts response bodies for CORS preflights, canceled XHRs, and
+			// pre-redirect documents (e.g. /pomelli/campaigns -> /u/0/pomelli/campaigns).
+			if strings.Contains(err.Error(), "No resource with given identifier found") {
+				rec.evicted = true
+				return
+			}
 			rec.errStr = err.Error()
 			return
 		}
@@ -225,14 +234,32 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 	accepting := targetURL == "" && !reload
 	evCtx, cancelEv := context.WithCancel(ctx)
 	waitEvents := p.Context(evCtx).EachEvent(
+		func(e *proto.NetworkRequestWillBeSent) {
+			if e == nil || e.Request == nil {
+				return
+			}
+			mu.Lock()
+			if !closed {
+				reqMethods[e.RequestID] = e.Request.Method
+			}
+			mu.Unlock()
+		},
 		func(e *proto.NetworkResponseReceived) {
 			if e == nil || e.Response == nil {
 				return
 			}
+			// Ignore CORS preflights (OPTIONS) which have no response body.
+			if e.Type == proto.NetworkResourceTypePreflight {
+				return
+			}
 			mu.Lock()
 			okAccept := accepting && !closed
+			httpMethod := reqMethods[e.RequestID]
 			mu.Unlock()
 			if !okAccept {
+				return
+			}
+			if httpMethod != "" && !strings.EqualFold(httpMethod, "POST") {
 				return
 			}
 			method, ok := ExtractLabsSageMethod(e.Response.URL)
@@ -253,6 +280,16 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 			}
 			mu.Unlock()
 		},
+		func(e *proto.NetworkLoadingFailed) {
+			if e == nil {
+				return
+			}
+			mu.Lock()
+			if rec, ok := tracked[e.RequestID]; ok {
+				rec.canceled = true
+			}
+			mu.Unlock()
+		},
 		func(e *proto.NetworkLoadingFinished) {
 			if e == nil {
 				return
@@ -263,7 +300,7 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 				return
 			}
 			rec, ok := tracked[e.RequestID]
-			if !ok {
+			if !ok || rec.canceled {
 				mu.Unlock()
 				return
 			}
@@ -358,7 +395,7 @@ func captureLabsSageOnPage(ctx context.Context, p *rod.Page, targetURL string, r
 	calls := make([]CapturedRPC, 0, len(order))
 	for _, id := range order {
 		rec := tracked[id]
-		if rec == nil {
+		if rec == nil || rec.canceled || rec.evicted {
 			continue
 		}
 		calls = append(calls, CapturedRPC{
